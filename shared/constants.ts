@@ -8,7 +8,7 @@ export const FAMILY_MEMBERS = [
   '黃郁婷',
   '郭力維',
   '黃郁慈',
-  '郭品佑',
+  '郭彥杉',
   '郭品彤',
 ] as const;
 
@@ -24,7 +24,7 @@ export const MEMBER_COLORS: Record<string, string> = {
   '黃郁婷': '#DB2777',
   '郭力維': '#4B5563',
   '黃郁慈': '#EA580C',
-  '郭品佑': '#84CC16',
+  '郭彥杉': '#84CC16',
   '郭品彤': '#06B6D4',
 };
 
