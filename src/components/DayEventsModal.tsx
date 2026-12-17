@@ -2,7 +2,7 @@ import React from 'react';
 import { format } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
 import { Calendar as CalendarIcon, User, Clock, Users, Edit, Trash2, Plus, X, Star } from 'lucide-react';
-import { getLunarDate, formatTimeDisplay, WEATHER_DESCRIPTIONS } from '../utils/calendar';
+import { getLunarDate, formatTimeDisplay, WEATHER_DESCRIPTIONS, isPetFeedingEvent } from '../utils/calendar';
 import { WEATHER_ICONS, getEventIcon } from '../utils/icons';
 import type { CalendarEvent, DayWeather } from '../types';
 
@@ -35,7 +35,7 @@ export function DayEventsModal({
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-stone-900 w-full md:max-w-md rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom-full md:slide-in-from-bottom-10 md:fade-in duration-300 max-h-[82vh] flex flex-col border-t md:border border-stone-100 dark:border-stone-800"
+        className="bg-white dark:bg-stone-900 w-full md:max-w-md rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom-full md:slide-in-from-bottom-10 md:fade-in duration-300 max-h-[85dvh] flex flex-col border-t md:border border-stone-100 dark:border-stone-800"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile bottom-sheet handle */}
@@ -72,7 +72,7 @@ export function DayEventsModal({
           </button>
         </div>
 
-        <div className="p-4 overflow-y-auto space-y-3">
+        <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain space-y-3">
           {events.length === 0 ? (
             <div className="bg-stone-50 dark:bg-stone-800/50 border border-dashed border-stone-200 dark:border-stone-700 rounded-2xl p-8 text-center">
               <div className="w-12 h-12 bg-white dark:bg-stone-800 rounded-full flex items-center justify-center mx-auto mb-3 text-stone-300 dark:text-stone-600 shadow-sm">
@@ -113,7 +113,7 @@ export function DayEventsModal({
                           }}
                         >
                           <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: event.color || '#4F46E5' }} />
-                          {event.member_name}
+                          {isPetFeedingEvent(event) && event.member_name === '全家' ? '🐾 寵物餵食' : event.member_name}
                         </span>
                         {event.is_important && (
                           <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-lg flex items-center gap-1">

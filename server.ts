@@ -66,6 +66,10 @@ function truncateLineText(text: string, max: number = MAX_LINE_TEXT_LENGTH): str
   return `${text.slice(0, max - 16)}\n…（內容過長已截斷）`;
 }
 
+function isPetFeedingTitle(title: unknown): boolean {
+  return typeof title === 'string' && title.trim().startsWith('餵食');
+}
+
 function maskId(id: string | undefined): string {
   if (!id || id.length < 8) return id ? '***' : 'unknown';
   return `${id.slice(0, 4)}...${id.slice(-4)}`;
@@ -941,7 +945,10 @@ async function startServer() {
         todaysEvents.sort((a: any, b: any) => (b.is_important ? 1 : 0) - (a.is_important ? 1 : 0));
         todaysEvents.forEach((e: any, i: number) => {
           msg += `${e.is_important ? '⭐' : '📌'} ${i + 1}. ${e.title}\n`;
-          if (e.member_name) msg += `👤 ${e.member_name}${e.companions ? ' + ' + e.companions : ''}\n`;
+          const skipMemberLine = isPetFeedingTitle(e.title) && e.member_name === '全家' && !e.companions;
+          if (!skipMemberLine && e.member_name) {
+            msg += `👤 ${e.member_name}${e.companions ? ' + ' + e.companions : ''}\n`;
+          }
           if (e.time) msg += `⏰ ${e.time}\n\n`;
         });
       } else {
@@ -1046,10 +1053,16 @@ async function startServer() {
         await sendLineNotification(msg.trim());
         existingSent[reminderKey] = targetDateStr;
         sentCount += 1;
-        await cronRef.set(
-          { sentReminders: existingSent, lastReminderSlot: slotKey, lastReminderAt: FieldValue.serverTimestamp() },
-          { merge: true }
-        );
+        const reminderPayload = {
+          sentReminders: existingSent,
+          lastReminderSlot: slotKey,
+          lastReminderAt: FieldValue.serverTimestamp(),
+        };
+        if (cronDoc.exists) {
+          await cronRef.update(reminderPayload);
+        } else {
+          await cronRef.set(reminderPayload, { merge: true });
+        }
       }
 
       res.json({ success: true, count: sentCount, slot: slotKey });
@@ -1254,7 +1267,8 @@ async function startServer() {
         if (filtered.length > 0) {
           filtered.forEach((e: any, index: number) => {
             const normDate = String(normalizeEventDate(e.start_date) || '');
-            msg += `${index + 1}. ${isRange ? '[' + normDate.slice(5) + '] ' : ''}[${e.member_name}] ${e.title}`;
+            const hideMember = isPetFeedingTitle(e.title) && e.member_name === '全家';
+            msg += `${index + 1}. ${isRange ? '[' + normDate.slice(5) + '] ' : ''}${hideMember ? '' : `[${e.member_name}] `}${e.title}`;
             if (e.time) msg += ` (${e.time})`;
             msg += '\n';
           });

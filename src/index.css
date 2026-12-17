@@ -12,6 +12,19 @@ html.dark {
   color-scheme: dark;
 }
 
+/* 消除 iOS / Android WebView 點擊 300ms 延遲，並修正 Android 深色模式 <select> 下拉選單白底白字 */
+button,
+select,
+input,
+textarea {
+  touch-action: manipulation;
+}
+
+html.dark select option {
+  background-color: #1c1917;
+  color: #f5f5f4;
+}
+
 @media (min-width: 768px) {
   html {
     font-size: 18px;

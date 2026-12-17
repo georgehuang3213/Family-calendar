@@ -46,7 +46,7 @@ export function AuthGate({
             onChange={(e) => onKeyInputChange(e.target.value)}
             autoFocus
             placeholder="家庭通行碼"
-            className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-4 py-3 text-sm font-medium text-stone-900 dark:text-stone-100 outline-none focus:ring-2 focus:ring-orange-500"
+            className="w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-4 py-3 text-base md:text-sm font-medium text-stone-900 dark:text-stone-100 outline-none focus:ring-2 focus:ring-orange-500"
           />
           {keyError && <p className="text-xs font-bold text-rose-600 dark:text-rose-400">{keyError}</p>}
           <button

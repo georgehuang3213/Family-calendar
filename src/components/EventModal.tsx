@@ -38,7 +38,7 @@ export function EventModal({
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-stone-900 rounded-t-3xl md:rounded-2xl shadow-2xl w-full md:max-w-md overflow-hidden animate-in slide-in-from-bottom md:zoom-in duration-300 max-h-[90vh] flex flex-col border-t md:border border-stone-100 dark:border-stone-800"
+        className="bg-white dark:bg-stone-900 rounded-t-3xl md:rounded-2xl shadow-2xl w-full md:max-w-md overflow-hidden animate-in slide-in-from-bottom md:zoom-in duration-300 max-h-[90dvh] flex flex-col border-t md:border border-stone-100 dark:border-stone-800"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1 bg-stone-300 dark:bg-stone-700 rounded-full mx-auto mt-2.5 mb-0.5 md:hidden shrink-0" />
@@ -67,7 +67,7 @@ export function EventModal({
           </button>
         </div>
 
-        <div className="overflow-y-auto p-5">
+        <div className="overflow-y-auto overscroll-contain p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
           <form onSubmit={onSubmit} className={cn('space-y-4', isElderlyMode && 'space-y-6')}>
             <div>
               <label className={cn('block font-black text-stone-500 dark:text-stone-400 uppercase tracking-widest mb-1.5', isElderlyMode ? 'text-xl' : 'text-xs')}>
@@ -95,13 +95,13 @@ export function EventModal({
                 }}
                 className={cn(
                   'w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all font-medium text-stone-900 dark:text-stone-100',
-                  isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-4 py-2.5 text-sm'
+                  isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-4 py-2.5 text-base md:text-sm'
                 )}
                 placeholder="例如：家族聚餐"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className={cn('grid gap-3', isElderlyMode ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
               <div>
                 <label className={cn('block font-black text-stone-500 dark:text-stone-400 uppercase tracking-widest mb-1.5', isElderlyMode ? 'text-xl' : 'text-xs')}>
                   日期
@@ -120,7 +120,7 @@ export function EventModal({
                   }}
                   className={cn(
                     'w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all font-medium text-stone-900 dark:text-stone-100',
-                    isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-4 py-2.5 text-sm'
+                    isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-3.5 py-2.5 text-base md:text-sm'
                   )}
                 />
               </div>
@@ -136,7 +136,7 @@ export function EventModal({
                   onChange={(e) => onChange((prev) => ({ ...prev, end_date: e.target.value }))}
                   className={cn(
                     'w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all font-medium text-stone-900 dark:text-stone-100',
-                    isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-4 py-2.5 text-sm'
+                    isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-3.5 py-2.5 text-base md:text-sm'
                   )}
                 />
               </div>
@@ -168,7 +168,7 @@ export function EventModal({
                     </button>
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-3">
+                <div className={cn('grid gap-3', isElderlyMode ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
                   <div>
                     <label className={cn('block font-black text-stone-500 dark:text-stone-400 uppercase tracking-widest mb-1.5', isElderlyMode ? 'text-xl' : 'text-xs')}>
                       開始時間 (選填)
@@ -179,7 +179,7 @@ export function EventModal({
                       onChange={(e) => onChange((prev) => ({ ...prev, start_time: e.target.value }))}
                       className={cn(
                         'w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all font-medium text-stone-900 dark:text-stone-100',
-                        isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-4 py-2.5 text-sm'
+                        isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-3.5 py-2.5 text-base md:text-sm'
                       )}
                     />
                   </div>
@@ -193,7 +193,7 @@ export function EventModal({
                       onChange={(e) => onChange((prev) => ({ ...prev, end_time: e.target.value }))}
                       className={cn(
                         'w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all font-medium text-stone-900 dark:text-stone-100',
-                        isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-4 py-2.5 text-sm'
+                        isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-3.5 py-2.5 text-base md:text-sm'
                       )}
                     />
                   </div>
@@ -281,7 +281,7 @@ export function EventModal({
                 onChange={(e) => onChange((prev) => ({ ...prev, description: e.target.value }))}
                 className={cn(
                   'w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all resize-none font-medium text-stone-900 dark:text-stone-100',
-                  isElderlyMode ? 'px-6 py-4 text-2xl min-h-[120px]' : 'px-4 py-2.5 text-sm min-h-[80px]'
+                  isElderlyMode ? 'px-6 py-4 text-2xl min-h-[120px]' : 'px-4 py-2.5 text-base md:text-sm min-h-[80px]'
                 )}
                 placeholder="活動細節..."
               />

@@ -55,12 +55,12 @@ export function ChatDrawer({
 
       {isOpen && (
         <div
-          className="fixed inset-0 md:inset-auto md:bottom-6 md:right-6 z-50 flex items-end justify-center md:block bg-stone-900/40 md:bg-transparent backdrop-blur-xs md:backdrop-blur-none p-2.5 pb-20 md:p-0"
+          className="fixed inset-0 md:inset-auto md:bottom-6 md:right-6 z-50 flex items-end justify-center md:block bg-stone-900/40 md:bg-transparent backdrop-blur-xs md:backdrop-blur-none p-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:p-0"
           onClick={onClose}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[400px] sm:w-[380px] h-[72vh] max-h-[500px] md:h-[480px] bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-200"
+            className="w-full max-w-[400px] sm:w-[380px] h-[78dvh] max-h-[560px] md:h-[480px] bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-5 duration-200"
           >
             {/* Header */}
             <div className="bg-gradient-to-r from-orange-600 to-violet-600 text-white px-4 py-3.5 flex items-center justify-between shadow-sm shrink-0">
@@ -90,7 +90,7 @@ export function ChatDrawer({
             </div>
 
             {/* Chat Messages */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-stone-50 dark:bg-stone-950/65 scrollbar-thin">
+            <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3.5 bg-stone-50 dark:bg-stone-950/65 scrollbar-thin">
               {messages.map((msg, i) => (
                 <div
                   key={i}
@@ -146,7 +146,7 @@ export function ChatDrawer({
                 onChange={(e) => onChatInputChange(e.target.value)}
                 disabled={isAILoading || !openaiConfigured}
                 placeholder={openaiConfigured ? '請輸入指令查詢或幫我排程...' : '請先完成環境變數設定'}
-                className="flex-1 bg-stone-100 dark:bg-stone-800 text-stone-900 dark:text-stone-100 px-3.5 py-2.5 rounded-2xl text-xs font-bold outline-none border border-transparent focus:border-orange-500 focus:bg-white dark:focus:bg-stone-800 transition-all disabled:opacity-50"
+                className="flex-1 bg-stone-100 dark:bg-stone-800 text-stone-900 dark:text-stone-100 px-3.5 py-2.5 rounded-2xl text-base md:text-xs font-bold outline-none border border-transparent focus:border-orange-500 focus:bg-white dark:focus:bg-stone-800 transition-all disabled:opacity-50"
               />
               <button
                 type="submit"

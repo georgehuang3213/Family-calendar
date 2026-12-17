@@ -74,6 +74,7 @@ import {
   normalizeDateForInput,
   getLunarDate,
   formatCalendarBadgeTitle,
+  isPetFeedingEvent,
   createEmptyEventForm,
   buildCleanEventPayload,
   getTaipeiToday,
@@ -1285,7 +1286,7 @@ export default function App() {
   // Dashboard stats (accurately counts overlapping days within current month)
   const monthlyStats = useMemo(() => {
     const familyOutings = events.filter(
-      (e) => e.member_name === '全家' && countEventDaysInMonth(e, currentDate) > 0
+      (e) => e.member_name === '全家' && !isPetFeedingEvent(e) && countEventDaysInMonth(e, currentDate) > 0
     ).length;
 
     const isLeaveTitle = (t: string) =>
@@ -1335,7 +1336,7 @@ export default function App() {
   return (
     <div
       className={cn(
-        'min-h-screen bg-orange-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-sans pb-24 md:pb-0 transition-colors duration-300',
+        'min-h-screen bg-orange-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-sans pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0 transition-colors duration-300',
         isDarkMode && 'dark'
       )}
     >
@@ -1618,7 +1619,7 @@ export default function App() {
                                 className="text-xl md:text-2xl font-black px-3.5 py-1.5 rounded-xl text-white"
                                 style={{ backgroundColor: event.color || '#4F46E5' }}
                               >
-                                {event.member_name}
+                                {isPetFeedingEvent(event) && event.member_name === '全家' ? '🐾 寵物餵食' : event.member_name}
                               </span>
                               {event.time && (
                                 <span className={cn('text-2xl md:text-3xl font-bold', dayTheme.accent)}>
@@ -1765,15 +1766,15 @@ export default function App() {
               </div>
             </div>
 
-            {/* Compact Single-Row Filter & Quick-Add Bar */}
-            <div className="mb-2.5 md:mb-5 flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {/* Compact Filter & Quick-Add Bar (wraps cleanly on mobile so no button is hidden off-screen) */}
+            <div className="mb-2.5 md:mb-5 flex flex-wrap items-center gap-1.5 md:gap-2">
               {/* 成員篩選下拉選單 */}
               <div className="relative flex-shrink-0">
                 <select
                   value={filterMember}
                   onChange={(e) => setFilterMember(e.target.value)}
                   className={cn(
-                    'appearance-none pl-3.5 pr-8 py-1.5 rounded-full text-xs font-extrabold transition-all border bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 outline-none cursor-pointer shadow-sm',
+                    'appearance-none pl-3 pr-7 py-1.5 rounded-full text-xs font-extrabold transition-all border bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 outline-none cursor-pointer shadow-sm',
                     filterMember !== '全部' &&
                       'pl-6 border-stone-800 dark:border-stone-200 ring-1 ring-stone-800 dark:ring-stone-200'
                   )}
@@ -1797,110 +1798,119 @@ export default function App() {
                 )}
               </div>
 
-              {/* 一鍵新增下拉選單 */}
-              <div className="relative flex-shrink-0">
-                <select
-                  value={activeQuickAddId || 'none'}
-                  onChange={(e) => {
-                    const val = e.target.value === 'none' ? null : e.target.value;
-                    setActiveQuickAddId(val);
-                    if (val) setActivePetId(null);
-                  }}
-                  className={cn(
-                    'appearance-none pl-3.5 pr-8 py-1.5 rounded-full text-xs font-extrabold transition-all border outline-none cursor-pointer shadow-sm',
-                    activeQuickAddId
-                      ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
-                      : 'bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700'
-                  )}
-                >
-                  <option value="none">⚡ 一鍵新增</option>
-                  {quickAddPresets.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      ⚡ 點日期加：{preset.title}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  size={13}
-                  className={cn(
-                    'absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none',
-                    activeQuickAddId ? 'text-amber-700 dark:text-amber-300' : 'text-stone-500 dark:text-stone-400'
-                  )}
-                />
-              </div>
+              {viewMode === 'calendar' && (
+                <>
+                  {/* 一鍵新增下拉選單 */}
+                  <div className="relative flex-shrink-0">
+                    <select
+                      value={activeQuickAddId || 'none'}
+                      onChange={(e) => {
+                        const val = e.target.value === 'none' ? null : e.target.value;
+                        setActiveQuickAddId(val);
+                        if (val) setActivePetId(null);
+                      }}
+                      className={cn(
+                        'appearance-none pl-3 pr-7 py-1.5 rounded-full text-xs font-extrabold transition-all border outline-none cursor-pointer shadow-sm',
+                        activeQuickAddId
+                          ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                          : 'bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700'
+                      )}
+                    >
+                      <option value="none">⚡ 一鍵新增</option>
+                      {quickAddPresets.map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          ⚡ 點日期加：{preset.title}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      size={13}
+                      className={cn(
+                        'absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none',
+                        activeQuickAddId ? 'text-amber-700 dark:text-amber-300' : 'text-stone-500 dark:text-stone-400'
+                      )}
+                    />
+                  </div>
 
-              {activeQuickAddId && (
-                <button
-                  type="button"
-                  onClick={() => setActiveQuickAddId(null)}
-                  className="flex-shrink-0 px-2.5 py-1.5 rounded-full text-xs font-extrabold bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 hover:bg-rose-100 transition-colors"
-                  title="結束一鍵新增模式"
-                >
-                  ✕ 結束一鍵
-                </button>
+                  <button
+                    onClick={() => setIsManagePresetsOpen(true)}
+                    className="flex-shrink-0 flex items-center gap-1 px-2.5 md:px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 shadow-sm"
+                    title="管理一鍵新增選項"
+                  >
+                    <Settings size={13} />
+                    <span>管理項目</span>
+                  </button>
+
+                  {/* 寵物餵食快速下拉選單 */}
+                  <div className="relative flex-shrink-0">
+                    <select
+                      value={activePetId || 'none'}
+                      onChange={(e) => {
+                        const val = e.target.value === 'none' ? null : e.target.value;
+                        setActivePetId(val);
+                        if (val) setActiveQuickAddId(null);
+                      }}
+                      className={cn(
+                        'appearance-none pl-3 pr-7 py-1.5 rounded-full text-xs font-extrabold transition-all border outline-none cursor-pointer shadow-sm',
+                        activePetId
+                          ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                          : 'bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700'
+                      )}
+                    >
+                      <option value="none">🐾 寵物餵食</option>
+                      {petPresets.map((pet) => (
+                        <option key={pet.id} value={pet.id}>
+                          🐾 點日期加：餵食 {pet.title}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      size={13}
+                      className={cn(
+                        'absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none',
+                        activePetId ? 'text-emerald-700 dark:text-emerald-300' : 'text-stone-500 dark:text-stone-400'
+                      )}
+                    />
+                  </div>
+
+                  <button
+                    onClick={() => setIsManagePetsOpen(true)}
+                    className="flex-shrink-0 flex items-center gap-1 px-2.5 md:px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 shadow-sm"
+                    title="管理寵物選項"
+                  >
+                    <PawPrint size={13} />
+                    <span>管理寵物</span>
+                  </button>
+                </>
               )}
-
-              <button
-                onClick={() => setIsManagePresetsOpen(true)}
-                className="flex-shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 shadow-sm"
-                title="管理一鍵新增選項"
-              >
-                <Settings size={13} />
-                <span>管理項目</span>
-              </button>
-
-              {/* 寵物餵食快速下拉選單 */}
-              <div className="relative flex-shrink-0">
-                <select
-                  value={activePetId || 'none'}
-                  onChange={(e) => {
-                    const val = e.target.value === 'none' ? null : e.target.value;
-                    setActivePetId(val);
-                    if (val) setActiveQuickAddId(null);
-                  }}
-                  className={cn(
-                    'appearance-none pl-3.5 pr-8 py-1.5 rounded-full text-xs font-extrabold transition-all border outline-none cursor-pointer shadow-sm',
-                    activePetId
-                      ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                      : 'bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700'
-                  )}
-                >
-                  <option value="none">🐾 寵物餵食</option>
-                  {petPresets.map((pet) => (
-                    <option key={pet.id} value={pet.id}>
-                      🐾 點日期加：餵食 {pet.title}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  size={13}
-                  className={cn(
-                    'absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none',
-                    activePetId ? 'text-emerald-700 dark:text-emerald-300' : 'text-stone-500 dark:text-stone-400'
-                  )}
-                />
-              </div>
-
-              {activePetId && (
-                <button
-                  type="button"
-                  onClick={() => setActivePetId(null)}
-                  className="flex-shrink-0 px-2.5 py-1.5 rounded-full text-xs font-extrabold bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 hover:bg-rose-100 transition-colors"
-                  title="結束寵物餵食模式"
-                >
-                  ✕ 結束餵食
-                </button>
-              )}
-
-              <button
-                onClick={() => setIsManagePetsOpen(true)}
-                className="flex-shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 shadow-sm"
-                title="管理寵物選項"
-              >
-                <PawPrint size={13} />
-                <span>管理寵物</span>
-              </button>
             </div>
+
+            {viewMode === 'calendar' && (activeQuickAddId || activePetId) && (
+              <div
+                className={cn(
+                  'mb-2.5 md:mb-4 px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs font-bold shadow-xs',
+                  activePetId
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300'
+                )}
+              >
+                <span className="truncate">
+                  {activePetId
+                    ? `🐾 快速貼上中：點選日期即可新增「餵食 ${petPresets.find((p) => p.id === activePetId)?.title || ''}」`
+                    : `⚡ 快速貼上中：點選日期即可新增「${quickAddPresets.find((p) => p.id === activeQuickAddId)?.title || ''}」`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveQuickAddId(null);
+                    setActivePetId(null);
+                  }}
+                  className="shrink-0 px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-black hover:bg-rose-700 active:scale-95 transition-all"
+                >
+                  結束模式
+                </button>
+              </div>
+            )}
 
             {error && (
               <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 p-4 rounded-xl mb-4 flex flex-col gap-3">
@@ -2405,7 +2415,7 @@ export default function App() {
                                 className="w-1.5 h-1.5 rounded-full"
                                 style={{ backgroundColor: event.color || '#4F46E5' }}
                               />
-                              {event.member_name}
+                              {isPetFeedingEvent(event) && event.member_name === '全家' ? '🐾 寵物餵食' : event.member_name}
                             </span>
                           </div>
                           <span className="text-xs font-bold text-stone-400 dark:text-stone-500">
@@ -2505,7 +2515,7 @@ export default function App() {
                                     className="w-1.5 h-1.5 rounded-full"
                                     style={{ backgroundColor: event.color || '#4F46E5' }}
                                   />
-                                  {event.member_name}
+                                  {isPetFeedingEvent(event) && event.member_name === '全家' ? '🐾 寵物餵食' : event.member_name}
                                 </span>
                                 <div className="flex items-center gap-1.5">
                                   <button
@@ -2563,7 +2573,7 @@ export default function App() {
 
       {/* Bottom Navigation Bar for Mobile (5-Item Dock: Calendar | List | + | AI | Elderly) */}
       {!isElderlyMode && (
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-t border-stone-200/80 dark:border-stone-800 px-3 py-1.5 grid grid-cols-5 items-center z-40 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-t border-stone-200/80 dark:border-stone-800 px-3 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-5 items-center z-40 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
           <button
             onClick={() => {
               setIsChatOpen(false);

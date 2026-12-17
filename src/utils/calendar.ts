@@ -68,15 +68,22 @@ export const WEATHER_DESCRIPTIONS: Record<number, string> = {
   51: '毛毛雨 (輕微)',
   53: '毛毛雨 (中等)',
   55: '毛毛雨 (密集)',
+  56: '凍毛毛雨',
+  57: '強凍毛毛雨',
   61: '雨 (輕微)',
   63: '雨 (中等)',
   65: '雨 (大雨)',
+  66: '凍雨',
+  67: '強凍雨',
   71: '雪 (輕微)',
   73: '雪 (中等)',
   75: '雪 (大雪)',
+  77: '雪粒',
   80: '陣雨 (輕微)',
   81: '陣雨 (中等)',
   82: '陣雨 (大雨)',
+  85: '陣雪',
+  86: '強陣雪',
   95: '雷陣雨',
   96: '雷陣雨伴有冰雹',
   99: '雷陣雨伴有強烈冰雹',
@@ -245,6 +252,10 @@ export function getShortMemberName(member: string | undefined | null): string {
  * Format event label for calendar cells: when viewing all members ('全部'),
  * prefix with the 2-char member short name (e.g. "喬裕 排休") so users can tell who the event belongs to at a glance.
  */
+export function isPetFeedingEvent(event: Pick<CalendarEvent, 'title' | 'member_name'>): boolean {
+  return String(event.title || '').trim().startsWith('餵食');
+}
+
 export function formatCalendarBadgeTitle(
   event: Pick<CalendarEvent, 'title' | 'member_name'>,
   filterMember: string
