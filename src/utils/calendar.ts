@@ -250,6 +250,7 @@ export function formatCalendarBadgeTitle(
   filterMember: string
 ): string {
   const title = String(event.title || '無標題').trim();
+  if (title.startsWith('餵食')) return title;
   if (filterMember !== '全部') return title;
 
   const shortMember = getShortMemberName(event.member_name);

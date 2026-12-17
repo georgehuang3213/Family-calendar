@@ -771,24 +771,37 @@ export default function App() {
   };
 
   // Quick Add handler
-  const handleQuickAdd = async (member: string, preset: QuickAddPreset, targetDay: Date = selectedDay) => {
+  const handleQuickAdd = async (
+    member: string,
+    preset: QuickAddPreset,
+    targetDay: Date = selectedDay,
+    options?: { color?: string; isPetFeeding?: boolean }
+  ) => {
+    const isPetFeeding = Boolean(options?.isPetFeeding);
     const dateStr = format(targetDay, 'yyyy-MM-dd');
-    const lockKey = `${preset.id}-${member}-${dateStr}`;
+    const lockKey = `${preset.id}-${isPetFeeding ? 'pet' : member}-${dateStr}`;
 
     if (pendingQuickAdds.current.has(lockKey)) return;
 
-    const alreadyExists = events.some(
-      (e) => e.member_name === member && e.title === preset.title && isEventOnDate(e, targetDay)
+    const alreadyExists = events.some((e) =>
+      isPetFeeding
+        ? e.title === preset.title && isEventOnDate(e, targetDay)
+        : e.member_name === member && e.title === preset.title && isEventOnDate(e, targetDay)
     );
     if (alreadyExists) {
-      showToast(`${member} 在 ${format(targetDay, 'MM/dd')} 已經有${preset.title}了`, 'error');
+      showToast(
+        isPetFeeding
+          ? `${format(targetDay, 'MM/dd')} 已經有「${preset.title}」了`
+          : `${member} 在 ${format(targetDay, 'MM/dd')} 已經有${preset.title}了`,
+        'error'
+      );
       return;
     }
 
     pendingQuickAdds.current.add(lockKey);
     inFlightMutationsRef.current += 1;
 
-    const eventColor = MEMBER_COLORS[member] || '#4F46E5';
+    const eventColor = options?.color || MEMBER_COLORS[member] || '#4F46E5';
     const quickPayload = buildCleanEventPayload({
       title: preset.title,
       description: '',
@@ -804,10 +817,12 @@ export default function App() {
     const optimisticEvent: CalendarEvent = { ...quickPayload, id: tempId, syncing: true };
 
     setEvents((prev) => [...prev, optimisticEvent]);
-    showToast(`正在新增 ${member} ${preset.title}...`);
+    showToast(isPetFeeding ? `正在新增 ${preset.title}...` : `正在新增 ${member} ${preset.title}...`);
     setIsDayModalOpen(false);
 
-    if (filterMember !== '全部' && filterMember !== member) {
+    if (isPetFeeding) {
+      if (filterMember !== '全部') setFilterMember('全部');
+    } else if (filterMember !== '全部' && filterMember !== member) {
       setFilterMember(member);
     }
 
@@ -830,7 +845,7 @@ export default function App() {
       if (!res.ok) throw new Error(result.error || `操作失敗 (${res.status})`);
 
       eventsRevRef.current = null;
-      showToast(`已成功新增 ${member} ${preset.title}`);
+      showToast(isPetFeeding ? `已成功新增 ${preset.title}` : `已成功新增 ${member} ${preset.title}`);
 
       if (result.id) {
         const realId = String(result.id);
@@ -2014,21 +2029,27 @@ export default function App() {
                         key={dateKey}
                         onClick={() => {
                           setSelectedDay(day);
-                          const activePreset = activeQuickAddId
-                            ? quickAddPresets.find((p) => p.id === activeQuickAddId) ?? null
-                            : null;
                           const activePet = activePetId
                             ? petPresets.find((p) => p.id === activePetId) ?? null
                             : null;
-                          const targetPreset: QuickAddPreset | null =
-                            activePreset ??
-                            (activePet ? { id: `pet-${activePet.id}`, title: `餵食 ${activePet.title}` } : null);
+                          if (activePet) {
+                            handleQuickAdd(
+                              '全家',
+                              { id: `pet-${activePet.id}`, title: `餵食 ${activePet.title}` },
+                              day,
+                              { color: '#059669', isPetFeeding: true }
+                            );
+                            return;
+                          }
 
-                          if (targetPreset) {
+                          const activePreset = activeQuickAddId
+                            ? quickAddPresets.find((p) => p.id === activeQuickAddId) ?? null
+                            : null;
+                          if (activePreset) {
                             if (filterMember !== '全部') {
-                              handleQuickAdd(filterMember, targetPreset, day);
+                              handleQuickAdd(filterMember, activePreset, day);
                             } else {
-                              setQuickSelectPresetObj(targetPreset);
+                              setQuickSelectPresetObj(activePreset);
                               setIsQuickSelectOpen(true);
                             }
                           } else {
