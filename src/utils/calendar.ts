@@ -17,20 +17,45 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+const taipeiDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** Return today's YYYY-MM-DD date string in Asia/Taipei regardless of browser timezone. */
+export function getTaipeiTodayStr(now: Date = new Date()): string {
+  return taipeiDateFormatter.format(now);
+}
+
+/** Return a local Date at 00:00:00 matching today's calendar date in Asia/Taipei. */
+export function getTaipeiToday(now: Date = new Date()): Date {
+  return parseISO(getTaipeiTodayStr(now));
+}
+
 export const HOLIDAYS_2026: Record<string, string> = {
   '2026-01-01': '元旦',
+  '2026-02-15': '小年夜',
   '2026-02-16': '除夕',
   '2026-02-17': '春節',
   '2026-02-18': '春節',
   '2026-02-19': '春節',
   '2026-02-20': '春節',
-  '2026-02-21': '春節',
+  '2026-02-27': '和平紀念日補假',
   '2026-02-28': '和平紀念日',
-  '2026-04-04': '兒童節/清明節',
+  '2026-04-03': '兒童節補假',
+  '2026-04-04': '兒童節',
+  '2026-04-05': '清明節',
+  '2026-04-06': '清明節補假',
   '2026-05-01': '勞動節',
   '2026-06-19': '端午節',
   '2026-09-25': '中秋節',
+  '2026-09-28': '教師節',
+  '2026-10-09': '國慶日補假',
   '2026-10-10': '國慶日',
+  '2026-10-25': '台灣光復節',
+  '2026-12-25': '行憲紀念日',
 };
 
 export const WEATHER_DESCRIPTIONS: Record<number, string> = {
@@ -179,7 +204,7 @@ export function parseEventTimeRange(
 }
 
 export function normalizeDateForInput(d: unknown): string {
-  if (!d) return format(new Date(), 'yyyy-MM-dd');
+  if (!d) return getTaipeiTodayStr();
   const s = String(d).trim();
   if (s.includes('T')) {
     const date = new Date(s);
@@ -235,7 +260,7 @@ export function formatCalendarBadgeTitle(
   return `${shortMember} ${title}`;
 }
 
-export function createEmptyEventForm(dateStr: string = format(new Date(), 'yyyy-MM-dd')): EventFormState {
+export function createEmptyEventForm(dateStr: string = getTaipeiTodayStr()): EventFormState {
   return {
     title: '',
     description: '',

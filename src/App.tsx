@@ -17,9 +17,11 @@ import { zhTW } from 'date-fns/locale';
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Plus,
   Calendar as CalendarIcon,
   User,
+  Users,
   Clock,
   Filter,
   AlertCircle,
@@ -44,6 +46,7 @@ import {
 import {
   FAMILY_MEMBERS,
   MEMBER_COLORS,
+  LEAVE_TITLES,
   DEFAULT_QUICK_ADD_PRESETS,
 } from '../shared/constants';
 import type {
@@ -71,6 +74,8 @@ import {
   formatCalendarBadgeTitle,
   createEmptyEventForm,
   buildCleanEventPayload,
+  getTaipeiToday,
+  getTaipeiTodayStr,
 } from './utils/calendar';
 import { WEATHER_ICONS, getEventIcon } from './utils/icons';
 import { AuthGate } from './components/AuthGate';
@@ -85,11 +90,11 @@ import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 const INITIAL_CHAT_MESSAGE: ChatMessage = {
   role: 'assistant',
   content:
-    '您好！我是您的 ChatGPT 智慧小幫手。🙋‍♂️✨\n您可以問我任何問題、請我幫忙查詢行程、或者是直接命令我幫您進行行事曆排程！\n\n💡 *您可以試著這樣對我說*：\n1. 「幫我查下星期江雪卿哪天排休？」\n2. 「幫黃喬裕新增明天上午十點開會，備註是在會議室」\n3. 「下星期全家有什麼行程？」\n\n我會自動讀取最新的資料庫，並直接幫您在雲端行事曆做排定與操作喔！😊',
+    '您好！我是您的 ChatGPT 智慧小幫手。🙋‍♂️✨\n您可以問我任何問題、請我幫忙查詢行程、或者是直接命令我幫您進行行事曆排程！\n\n💡 您可以試著這樣對我說：\n1. 「幫我查下星期江雪卿哪天排休？」\n2. 「幫黃喬裕新增明天上午十點開會，備註是在會議室」\n3. 「下星期全家有什麼行程？」\n\n我會自動讀取最新的資料庫，並直接幫您在雲端行事曆做排定與操作喔！😊',
 };
 
 export default function App() {
-  const [currentDate, setCurrentDate] = useState(new Date());
+  const [currentDate, setCurrentDate] = useState(() => getTaipeiToday());
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [storageSource, setStorageSource] = useState<string>('local');
   const [warning] = useState<string | null>(null);
@@ -99,14 +104,15 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'calendar' | 'list'>('calendar');
-  const [selectedDay, setSelectedDay] = useState<Date>(new Date());
+  const [selectedDay, setSelectedDay] = useState<Date>(() => getTaipeiToday());
   const [editingEventId, setEditingEventId] = useState<string | number | null>(null);
+  const [isSubmittingEvent, setIsSubmittingEvent] = useState(false);
+  const [isDeletingEvent, setIsDeletingEvent] = useState(false);
 
   // 「一鍵新增」快速項目
   const [quickAddPresets, setQuickAddPresets] = useState<QuickAddPreset[]>(DEFAULT_QUICK_ADD_PRESETS);
   const [activeQuickAddId, setActiveQuickAddId] = useState<string | null>(null);
   const [isManagePresetsOpen, setIsManagePresetsOpen] = useState(false);
-  const [newPresetTitle, setNewPresetTitle] = useState('');
   const [isSavingPresets, setIsSavingPresets] = useState(false);
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -120,6 +126,8 @@ export default function App() {
   const [isQuickSelectOpen, setIsQuickSelectOpen] = useState(false);
   const [quickSelectPresetId, setQuickSelectPresetId] = useState<string | null>(null);
   const pendingQuickAdds = useRef<Set<string>>(new Set());
+  const pendingUndosRef = useRef<Set<string>>(new Set());
+  const inFlightMutationsRef = useRef<number>(0);
 
   const [isElderlyMode, setIsElderlyMode] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -157,12 +165,36 @@ export default function App() {
   // Form state
   const [newEvent, setNewEvent] = useState<EventFormState>(() => createEmptyEventForm());
 
-  const importanceLocker = useRef<Map<string, { is_important: boolean; timestamp: number }>>(new Map());
   const reloadEventsRef = useRef<() => void>(() => {});
   const eventsRevRef = useRef<number | null>(null);
   const pollCountRef = useRef(0);
   const eventsLengthRef = useRef(0);
   const fetchedHolidayYearsRef = useRef<Set<number>>(new Set());
+
+  // Close topmost modal/drawer on Escape key
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (isDeleteModalOpen) {
+        setIsDeleteModalOpen(false);
+        setEventToDelete(null);
+        setEventToDeleteObj(null);
+      } else if (isModalOpen) {
+        setIsModalOpen(false);
+        setEditingEventId(null);
+      } else if (isManagePresetsOpen) {
+        setIsManagePresetsOpen(false);
+      } else if (isQuickSelectOpen) {
+        setIsQuickSelectOpen(false);
+      } else if (isDayModalOpen) {
+        setIsDayModalOpen(false);
+      } else if (isChatOpen) {
+        setIsChatOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isDeleteModalOpen, isModalOpen, isManagePresetsOpen, isQuickSelectOpen, isDayModalOpen, isChatOpen]);
 
   useEffect(() => {
     eventsLengthRef.current = events.length;
@@ -226,17 +258,21 @@ export default function App() {
     setKeyError(null);
     setAuthSubmitting(true);
     try {
-      localStorage.setItem(FAMILY_KEY_STORAGE, k);
       const res = await fetch('/api/auth/verify', { headers: { 'x-family-key': k } });
       if (res.ok) {
+        localStorage.setItem(FAMILY_KEY_STORAGE, k);
         setAuthed(true);
         setKeyInput('');
       } else {
         localStorage.removeItem(FAMILY_KEY_STORAGE);
-        setKeyError('通行碼錯誤，請再試一次。');
+        const errBody = await res.json().catch(() => ({}));
+        if (res.status === 503 || res.status === 429) {
+          setKeyError(errBody.error || '系統暫時無法驗證，請稍後再試。');
+        } else {
+          setKeyError('通行碼錯誤，請再試一次。');
+        }
       }
     } catch {
-      localStorage.removeItem(FAMILY_KEY_STORAGE);
       setKeyError('連線失敗，請稍後再試。');
     } finally {
       setAuthSubmitting(false);
@@ -320,18 +356,24 @@ export default function App() {
               if (h.date) holidayMap[h.date] = h.localName || h.name;
             });
             setDynamicHolidays((prev) => ({ ...prev, ...holidayMap }));
+            return;
           }
         }
+        fetchedHolidayYearsRef.current.delete(year);
         return;
       }
 
       const text = await response.text();
-      if (!text) return;
+      if (!text) {
+        fetchedHolidayYearsRef.current.delete(year);
+        return;
+      }
 
       let data;
       try {
         data = JSON.parse(text);
       } catch (parseError) {
+        fetchedHolidayYearsRef.current.delete(year);
         console.error('Failed to parse Taiwan calendar JSON:', parseError);
         return;
       }
@@ -482,31 +524,12 @@ export default function App() {
       .catch((e) => console.error('載入一鍵新增選項失敗:', e));
 
     const processDatabaseEvents = (dbEvents: CalendarEvent[]) => {
-      const now = Date.now();
-      const LOCK_TTL = 300000;
-
-      return dbEvents.map((event: CalendarEvent) => {
-        let is_important = !!event.is_important;
-        const idStr = String(event.id);
-        const uuidStr = event.uuid ? String(event.uuid) : '';
-        const signature = `${event.title}|${event.start_date}|${event.member_name}`.toLowerCase().trim();
-
-        const lock =
-          importanceLocker.current.get(idStr) ||
-          (uuidStr ? importanceLocker.current.get(uuidStr) : null) ||
-          importanceLocker.current.get(signature);
-
-        if (lock && now - lock.timestamp < LOCK_TTL) {
-          is_important = lock.is_important;
-        }
-
-        return {
-          ...event,
-          id: idStr,
-          end_date: event.end_date || event.start_date,
-          is_important,
-        };
-      });
+      return dbEvents.map((event: CalendarEvent) => ({
+        ...event,
+        id: String(event.id),
+        end_date: event.end_date || event.start_date,
+        is_important: !!event.is_important,
+      }));
     };
 
     const pollEvents = async (force = false) => {
@@ -523,6 +546,10 @@ export default function App() {
           return;
         }
         if (data && Array.isArray(data.events)) {
+          if (inFlightMutationsRef.current > 0 && !force) {
+            // Avoid overwriting in-flight optimistic edits with a concurrent background poll
+            return;
+          }
           const processed = processDatabaseEvents(data.events);
           setEvents((prev) => {
             const pendingOptimistic = prev.filter(
@@ -592,7 +619,8 @@ export default function App() {
   }, [authed, currentDate.getFullYear(), currentDate.getMonth()]);
 
   const allHolidays = useMemo(() => {
-    return { ...HOLIDAYS_2026, ...dynamicHolidays };
+    const hasDynamic2026 = Object.keys(dynamicHolidays).some((k) => k.startsWith('2026-'));
+    return hasDynamic2026 ? dynamicHolidays : { ...HOLIDAYS_2026, ...dynamicHolidays };
   }, [dynamicHolidays]);
 
   const fetchEvents = (showLoading = true) => {
@@ -624,13 +652,11 @@ export default function App() {
     const userMsg = chatInput.trim();
     setChatInput('');
 
-    const updatedMessages = [...chatMessages, { role: 'user' as const, content: userMsg }];
-    setChatMessages(updatedMessages);
+    const historyToSend = chatMessages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
+    setChatMessages((prev) => [...prev, { role: 'user' as const, content: userMsg }]);
     setIsAILoading(true);
 
     try {
-      const historyToSend = updatedMessages.slice(-6).map((m) => ({ role: m.role, content: m.content }));
-
       const res = await apiFetch('/api/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -704,8 +730,8 @@ export default function App() {
       end_date: format(newEnd, 'yyyy-MM-dd'),
     };
 
-    const previousEvents = [...events];
-    setEvents(events.map((ev) => (String(ev.id) === eventId ? updatedEvent : ev)));
+    inFlightMutationsRef.current += 1;
+    setEvents((prev) => prev.map((ev) => (String(ev.id) === eventId ? updatedEvent : ev)));
     showToast('行程已移動');
 
     try {
@@ -718,28 +744,32 @@ export default function App() {
         const result = await res.json().catch(() => ({}));
         throw new Error(result.error || '移動失敗');
       }
+      eventsRevRef.current = null;
     } catch (err: any) {
-      setEvents(previousEvents);
+      setEvents((prev) => prev.map((ev) => (String(ev.id) === eventId ? eventToMove : ev)));
       showToast(`移動失敗: ${err.message}`, 'error');
+    } finally {
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
     }
   };
 
   // Quick Add handler
-  const handleQuickAdd = async (member: string, preset: QuickAddPreset) => {
-    const dateStr = format(selectedDay, 'yyyy-MM-dd');
+  const handleQuickAdd = async (member: string, preset: QuickAddPreset, targetDay: Date = selectedDay) => {
+    const dateStr = format(targetDay, 'yyyy-MM-dd');
     const lockKey = `${preset.id}-${member}-${dateStr}`;
 
     if (pendingQuickAdds.current.has(lockKey)) return;
 
     const alreadyExists = events.some(
-      (e) => e.member_name === member && e.title === preset.title && isEventOnDate(e, selectedDay)
+      (e) => e.member_name === member && e.title === preset.title && isEventOnDate(e, targetDay)
     );
     if (alreadyExists) {
-      showToast(`${member} 在 ${format(selectedDay, 'MM/dd')} 已經有${preset.title}了`, 'error');
+      showToast(`${member} 在 ${format(targetDay, 'MM/dd')} 已經有${preset.title}了`, 'error');
       return;
     }
 
     pendingQuickAdds.current.add(lockKey);
+    inFlightMutationsRef.current += 1;
 
     const eventColor = MEMBER_COLORS[member] || '#4F46E5';
     const quickPayload = buildCleanEventPayload({
@@ -782,10 +812,7 @@ export default function App() {
 
       if (!res.ok) throw new Error(result.error || `操作失敗 (${res.status})`);
 
-      const lockData = { is_important: false, timestamp: Date.now() };
-      const signature = `${quickPayload.title}|${quickPayload.start_date}|${quickPayload.member_name}`.toLowerCase().trim();
-      importanceLocker.current.set(signature, lockData);
-
+      eventsRevRef.current = null;
       showToast(`已成功新增 ${member} ${preset.title}`);
 
       if (result.id) {
@@ -803,28 +830,13 @@ export default function App() {
       setEvents((prev) => prev.filter((e) => String(e.id) !== tempId));
     } finally {
       pendingQuickAdds.current.delete(lockKey);
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
     }
   };
 
   // Preset management
-  const addPreset = () => {
-    const title = newPresetTitle.trim();
-    if (!title) return;
-    if (quickAddPresets.some((p) => p.title === title)) {
-      showToast('已經有相同名稱的選項了', 'error');
-      return;
-    }
-    setQuickAddPresets((prev) => [...prev, { id: `custom-${Date.now()}`, title }]);
-    setNewPresetTitle('');
-  };
-
-  const removePreset = (id: string) => {
-    setQuickAddPresets((prev) => prev.filter((p) => p.id !== id));
-    if (activeQuickAddId === id) setActiveQuickAddId(null);
-  };
-
-  const savePresets = async () => {
-    if (quickAddPresets.length === 0) {
+  const savePresets = async (draftPresets: QuickAddPreset[]) => {
+    if (draftPresets.length === 0) {
       showToast('至少要保留一個選項', 'error');
       return;
     }
@@ -833,10 +845,14 @@ export default function App() {
       const res = await apiFetch('/api/config/quick-add-presets', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ presets: quickAddPresets }),
+        body: JSON.stringify({ presets: draftPresets }),
       });
       const result = await res.json();
       if (!res.ok) throw new Error(result.error || `儲存失敗 (${res.status})`);
+      setQuickAddPresets(draftPresets);
+      if (activeQuickAddId && !draftPresets.some((p) => p.id === activeQuickAddId)) {
+        setActiveQuickAddId(null);
+      }
       showToast('已儲存一鍵新增選項');
       setIsManagePresetsOpen(false);
     } catch (err: any) {
@@ -847,7 +863,7 @@ export default function App() {
     }
   };
 
-  const openCreateModal = (date: Date = new Date()) => {
+  const openCreateModal = (date: Date = getTaipeiToday()) => {
     setEditingEventId(null);
     setNewEvent(createEmptyEventForm(format(date, 'yyyy-MM-dd')));
     setIsModalOpen(true);
@@ -890,6 +906,11 @@ export default function App() {
   };
 
   const undoDelete = async (ev: CalendarEvent) => {
+    const undoKey = String(ev.id);
+    if (pendingUndosRef.current.has(undoKey)) return;
+    pendingUndosRef.current.add(undoKey);
+    inFlightMutationsRef.current += 1;
+
     const cleanPayload = buildCleanEventPayload(ev);
     const tempId = `temp-undo-${Date.now()}`;
     setEvents((prev) => [...prev, { ...cleanPayload, id: tempId }]);
@@ -902,6 +923,7 @@ export default function App() {
       });
       const result = await res.json();
       if (!res.ok || !result.success) throw new Error(result.error || '復原失敗');
+      eventsRevRef.current = null;
       if (result.id) {
         const realId = String(result.id);
         setEvents((prev) => {
@@ -915,19 +937,26 @@ export default function App() {
     } catch (err: any) {
       setEvents((prev) => prev.filter((e) => String(e.id) !== tempId));
       showToast(`復原失敗: ${err.message}`, 'error');
+    } finally {
+      pendingUndosRef.current.delete(undoKey);
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
     }
   };
 
   const executeDelete = async () => {
-    if (!eventToDelete || !eventToDeleteObj) return;
+    if (!eventToDelete || !eventToDeleteObj || isDeletingEvent) return;
 
+    const targetId = eventToDelete;
     const deletedEvent = eventToDeleteObj;
-    const previousEvents = [...events];
+    setIsDeletingEvent(true);
+    inFlightMutationsRef.current += 1;
     setIsDeleteModalOpen(false);
-    setEvents(events.filter((e) => e.id !== eventToDelete));
+    setEventToDelete(null);
+    setEventToDeleteObj(null);
+    setEvents((prev) => prev.filter((e) => e.id !== targetId));
 
     try {
-      const res = await apiFetch(`/api/events/${eventToDelete}`, {
+      const res = await apiFetch(`/api/events/${targetId}`, {
         method: 'DELETE',
       });
 
@@ -935,30 +964,54 @@ export default function App() {
       if (!res.ok || !result.success) {
         throw new Error(result.error || '刪除請求失敗');
       }
-      showToast(`已刪除「${deletedEvent.title}」`, 'success', { label: '復原', onClick: () => undoDelete(deletedEvent) }, 6000);
+      eventsRevRef.current = null;
+      showToast(
+        `已刪除「${deletedEvent.title}」`,
+        'success',
+        { label: '復原', onClick: () => undoDelete(deletedEvent) },
+        6000
+      );
     } catch (err: any) {
-      setEvents(previousEvents);
+      setEvents((prev) => (prev.some((e) => e.id === deletedEvent.id) ? prev : [...prev, deletedEvent]));
       showToast(`刪除失敗: ${err.message}`, 'error');
+    } finally {
+      setIsDeletingEvent(false);
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
     }
   };
 
   const handleAddEvent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newEvent.end_date && newEvent.start_date && newEvent.end_date < newEvent.start_date) {
+    if (isSubmittingEvent) return;
+
+    const effectiveEndDate = newEvent.end_date || newEvent.start_date;
+    if (effectiveEndDate && newEvent.start_date && effectiveEndDate < newEvent.start_date) {
       showToast('結束日期不能早於開始日期', 'error');
       return;
     }
+    if (!newEvent.start_time && newEvent.end_time) {
+      showToast('請先填寫開始時間', 'error');
+      return;
+    }
+    if (
+      newEvent.start_date === effectiveEndDate &&
+      newEvent.start_time &&
+      newEvent.end_time &&
+      newEvent.end_time < newEvent.start_time
+    ) {
+      showToast('結束時間不能早於開始時間', 'error');
+      return;
+    }
 
-    const eventColor = MEMBER_COLORS[newEvent.member_name] || '#4F46E5';
+    const eventColor = newEvent.color || MEMBER_COLORS[newEvent.member_name] || '#4F46E5';
     const isEditing = !!editingEventId;
+    const currentEditId = editingEventId;
 
     let combinedTime = '';
     if (newEvent.start_time && newEvent.end_time) {
       combinedTime = `${newEvent.start_time} - ${newEvent.end_time}`;
     } else if (newEvent.start_time) {
       combinedTime = newEvent.start_time;
-    } else if (newEvent.end_time) {
-      combinedTime = ` - ${newEvent.end_time}`;
     } else if (isEditing && newEvent.time && !/^\d{1,2}:\d{2}/.test(newEvent.time)) {
       // Preserve non-HH:mm legacy/AI time text when time inputs weren't populated
       combinedTime = newEvent.time;
@@ -966,25 +1019,30 @@ export default function App() {
 
     const payload = buildCleanEventPayload({
       ...newEvent,
+      end_date: effectiveEndDate,
       time: combinedTime,
       color: eventColor,
     });
 
     const optimisticEvent: CalendarEvent = {
       ...payload,
-      id: isEditing ? editingEventId : `temp-${Date.now()}`,
+      id: isEditing ? currentEditId! : `temp-${Date.now()}`,
+      syncing: !isEditing,
     };
 
-    const previousEvents = [...events];
+    const originalEventSnapshot = isEditing ? events.find((ev) => ev.id === currentEditId) || null : null;
+
+    setIsSubmittingEvent(true);
+    inFlightMutationsRef.current += 1;
 
     if (isEditing) {
-      setEvents(events.map((ev) => (ev.id === editingEventId ? optimisticEvent : ev)));
+      setEvents((prev) => prev.map((ev) => (ev.id === currentEditId ? optimisticEvent : ev)));
     } else {
-      setEvents([...events, optimisticEvent]);
+      setEvents((prev) => [...prev, optimisticEvent]);
     }
 
     try {
-      const url = isEditing ? `/api/events/${editingEventId}` : '/api/events';
+      const url = isEditing ? `/api/events/${currentEditId}` : '/api/events';
       const method = isEditing ? 'PUT' : 'POST';
 
       const res = await apiFetch(url, {
@@ -1004,10 +1062,7 @@ export default function App() {
 
       if (!res.ok) throw new Error(result.error || '儲存失敗');
 
-      const lockData = { is_important: !!payload.is_important, timestamp: Date.now() };
-      const signature = `${payload.title}|${payload.start_date}|${payload.member_name}`.toLowerCase().trim();
-      importanceLocker.current.set(signature, lockData);
-      if (editingEventId) importanceLocker.current.set(String(editingEventId), lockData);
+      eventsRevRef.current = null;
 
       if (result.event) {
         const serverEvent = { ...result.event, id: String(result.event.id) };
@@ -1028,7 +1083,7 @@ export default function App() {
           if (prev.some((ev) => String(ev.id) === realId)) {
             return prev.filter((ev) => ev.id !== optimisticEvent.id);
           }
-          return prev.map((ev) => (ev.id === optimisticEvent.id ? { ...ev, id: realId } : ev));
+          return prev.map((ev) => (ev.id === optimisticEvent.id ? { ...ev, id: realId, syncing: false } : ev));
         });
       }
 
@@ -1037,8 +1092,15 @@ export default function App() {
       setNewEvent(createEmptyEventForm());
       showToast(isEditing ? '活動已更新' : '活動已儲存');
     } catch (err: any) {
-      setEvents(previousEvents);
+      if (isEditing && originalEventSnapshot) {
+        setEvents((prev) => prev.map((ev) => (ev.id === currentEditId ? originalEventSnapshot : ev)));
+      } else if (!isEditing) {
+        setEvents((prev) => prev.filter((ev) => ev.id !== optimisticEvent.id));
+      }
       showToast(`儲存失敗: ${err.message}`, 'error');
+    } finally {
+      setIsSubmittingEvent(false);
+      inFlightMutationsRef.current = Math.max(0, inFlightMutationsRef.current - 1);
     }
   };
 
@@ -1050,7 +1112,16 @@ export default function App() {
   const calendarDays = eachDayOfInterval({ start: gridStartDate, end: gridEndDate });
 
   const filteredEvents = useMemo(
-    () => events.filter((event) => filterMember === '全部' || event.member_name === filterMember),
+    () =>
+      events.filter((event) => {
+        if (filterMember === '全部') return true;
+        if (event.member_name === filterMember) return true;
+        if (event.companions) {
+          const companionList = event.companions.split(',').map((s) => s.trim()).filter(Boolean);
+          return companionList.includes(filterMember);
+        }
+        return false;
+      }),
     [events, filterMember]
   );
 
@@ -1128,15 +1199,15 @@ export default function App() {
   );
 
   const upcomingEvents = useMemo(() => {
-    const today = startOfDay(new Date());
+    const today = getTaipeiToday();
     return filteredEvents
       .filter((e) => getEventDayBounds(e).end >= today)
       .sort((a, b) => {
         const dateA = safeParseISO(a.start_date).getTime();
         const dateB = safeParseISO(b.start_date).getTime();
         if (dateA !== dateB) return dateA - dateB;
-        const aIsLeave = String(a.title || '').includes('休') || String(a.title || '').includes('假');
-        const bIsLeave = String(b.title || '').includes('休') || String(b.title || '').includes('假');
+        const aIsLeave = (LEAVE_TITLES as readonly string[]).some((t) => String(a.title || '').includes(t));
+        const bIsLeave = (LEAVE_TITLES as readonly string[]).some((t) => String(b.title || '').includes(t));
         if (aIsLeave && !bIsLeave) return -1;
         if (!aIsLeave && bIsLeave) return 1;
         return 0;
@@ -1145,7 +1216,7 @@ export default function App() {
   }, [filteredEvents]);
 
   const upcomingImportantEvents = useMemo(() => {
-    const today = startOfDay(new Date());
+    const today = getTaipeiToday();
     return events
       .filter((event) => event.is_important && getEventDayBounds(event).end >= today)
       .sort((a, b) => safeParseISO(a.start_date).getTime() - safeParseISO(b.start_date).getTime());
@@ -1157,18 +1228,18 @@ export default function App() {
       (e) => e.member_name === '全家' && countEventDaysInMonth(e, currentDate) > 0
     ).length;
 
-    const isLeaveTitle = (t: string) => t.includes('休') || t.includes('假');
+    const isLeaveTitle = (t: string) =>
+      (LEAVE_TITLES as readonly string[]).some((lt) => t.includes(lt));
     let totalLeaveDays = 0;
     const memberLeaveDays: Record<string, number> = {};
 
     events.forEach((e) => {
       if (!isLeaveTitle(String(e.title || ''))) return;
+      if (!e.member_name || e.member_name === '全家') return;
       const days = countEventDaysInMonth(e, currentDate);
       if (days <= 0) return;
       totalLeaveDays += days;
-      if (e.member_name && e.member_name !== '全家') {
-        memberLeaveDays[e.member_name] = (memberLeaveDays[e.member_name] || 0) + days;
-      }
+      memberLeaveDays[e.member_name] = (memberLeaveDays[e.member_name] || 0) + days;
     });
 
     return { familyOutings, totalLeaveDays, memberLeaveDays };
@@ -1258,7 +1329,7 @@ export default function App() {
 
           <button
             onClick={() => {
-              const now = new Date();
+              const now = getTaipeiToday();
               setCurrentDate(now);
               setSelectedDay(now);
             }}
@@ -1310,7 +1381,7 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => openCreateModal(new Date())}
+            onClick={() => openCreateModal(getTaipeiToday())}
             className="hidden md:flex bg-orange-600 text-white px-4 py-2 rounded-xl font-bold items-center gap-1.5 hover:bg-orange-700 transition-colors shadow-sm text-sm"
           >
             <Plus size={18} />
@@ -1414,7 +1485,7 @@ export default function App() {
         {isElderlyMode ? (
           <div className="space-y-6 pb-20">
             {Array.from({ length: 7 }).map((_, index) => {
-              const day = addDays(new Date(), index);
+              const day = addDays(getTaipeiToday(), index);
               const dateKey = format(day, 'yyyy-MM-dd');
               const isToday = index === 0;
               const isTomorrow = index === 1;
@@ -1513,6 +1584,12 @@ export default function App() {
                           <h3 className="text-3xl md:text-4xl font-black text-stone-900 dark:text-stone-100">
                             {event.title}
                           </h3>
+                          {event.companions && (
+                            <p className="text-xl md:text-2xl font-bold text-stone-500 dark:text-stone-400 flex items-center gap-2">
+                              <Users size={22} className="shrink-0" />
+                              <span>同行：{event.companions.split(',').join('、')}</span>
+                            </p>
+                          )}
                           {event.description && (
                             <p className="text-xl md:text-2xl text-stone-600 dark:text-stone-400">{event.description}</p>
                           )}
@@ -1525,7 +1602,7 @@ export default function App() {
             })}
 
             <button
-              onClick={() => openCreateModal(new Date())}
+              onClick={() => openCreateModal(getTaipeiToday())}
               className="w-full bg-orange-600 text-white py-5 rounded-3xl font-black text-2xl md:text-3xl flex items-center justify-center gap-3 shadow-xl active:scale-95 transition-transform"
             >
               <Plus size={34} />
@@ -1558,7 +1635,7 @@ export default function App() {
                   </button>
                   <button
                     onClick={() => {
-                      const now = new Date();
+                      const now = getTaipeiToday();
                       setCurrentDate(now);
                       setSelectedDay(now);
                     }}
@@ -1572,7 +1649,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      const todayRange = weatherData?.[format(new Date(), 'yyyy-MM-dd')];
+                      const todayRange = weatherData?.[getTaipeiTodayStr()];
                       const rangeStr = todayRange
                         ? ` (${Math.round(todayRange.min)}°~${Math.round(todayRange.max)}°C)`
                         : '';
@@ -1640,12 +1717,6 @@ export default function App() {
                     filterMember !== '全部' &&
                       'pl-6 border-stone-800 dark:border-stone-200 ring-1 ring-stone-800 dark:ring-stone-200'
                   )}
-                  style={{
-                    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`,
-                    backgroundRepeat: 'no-repeat',
-                    backgroundPosition: 'right 10px center',
-                    backgroundSize: '12px',
-                  }}
                 >
                   <option value="全部">👥 全部成員</option>
                   {FAMILY_MEMBERS.map((member) => (
@@ -1654,6 +1725,10 @@ export default function App() {
                     </option>
                   ))}
                 </select>
+                <ChevronDown
+                  size={13}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-stone-500 dark:text-stone-400"
+                />
                 {filterMember !== '全部' && (
                   <div
                     className="absolute left-2.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full pointer-events-none"
@@ -1673,12 +1748,6 @@ export default function App() {
                       ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
                       : 'bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700'
                   )}
-                  style={{
-                    backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E")`,
-                    backgroundRepeat: 'no-repeat',
-                    backgroundPosition: 'right 10px center',
-                    backgroundSize: '11px',
-                  }}
                 >
                   <option value="none">⚡ 一鍵新增</option>
                   {quickAddPresets.map((preset) => (
@@ -1687,6 +1756,13 @@ export default function App() {
                     </option>
                   ))}
                 </select>
+                <ChevronDown
+                  size={13}
+                  className={cn(
+                    'absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none',
+                    activeQuickAddId ? 'text-amber-700 dark:text-amber-300' : 'text-stone-500 dark:text-stone-400'
+                  )}
+                />
               </div>
 
               {activeQuickAddId && (
@@ -1793,15 +1869,19 @@ export default function App() {
                         }
                       });
 
-                      // Fill any free slots on this day so events never get pushed into "+N 則" on otherwise empty days
+                      // Only repack single-day overflow events into free slots so multi-day bars never jump rows across days
                       const remainingOverflow: CalendarEvent[] = [];
                       overflowCandidates.forEach((event) => {
-                        const freeIdx = slots.findIndex((s) => s === null);
-                        if (freeIdx !== -1) {
-                          slots[freeIdx] = event;
-                        } else {
-                          remainingOverflow.push(event);
+                        const { start, end } = getEventDayBounds(event);
+                        const isMultiDay = start.getTime() !== end.getTime();
+                        if (!isMultiDay) {
+                          const freeIdx = slots.findIndex((s) => s === null);
+                          if (freeIdx !== -1) {
+                            slots[freeIdx] = event;
+                            return;
+                          }
                         }
+                        remainingOverflow.push(event);
                       });
 
                       let lastUsed = -1;
@@ -1817,7 +1897,7 @@ export default function App() {
                     const { activeSlots: activeDaySlots, overflow: dayOverflow } = packDaySlots(4);
                     const { activeSlots: activeMobileSlots, overflow: mobileOverflow } = packDaySlots(3);
 
-                    const isToday = isSameDay(day, new Date());
+                    const isToday = isSameDay(day, getTaipeiToday());
                     const isCurrentMonth = isSameMonth(day, monthStart);
                     const isSelected = isSameDay(day, selectedDay);
                     const dayOfWeek = day.getDay();
@@ -1838,7 +1918,7 @@ export default function App() {
                             : null;
                           if (activePreset) {
                             if (filterMember !== '全部') {
-                              handleQuickAdd(filterMember, activePreset);
+                              handleQuickAdd(filterMember, activePreset, day);
                             } else {
                               setQuickSelectPresetId(activePreset.id);
                               setIsQuickSelectOpen(true);
@@ -1850,7 +1930,7 @@ export default function App() {
                         onDragOver={handleDragOver}
                         onDrop={(e) => handleDrop(e, day)}
                         className={cn(
-                          'min-h-[76px] sm:min-h-[98px] md:min-h-[130px] p-1 md:p-2 border-r border-b border-stone-100 dark:border-stone-800/80 last:border-r-0 transition-all cursor-pointer relative select-none',
+                          'min-h-[76px] sm:min-h-[98px] md:min-h-[130px] p-1 md:p-2 border-r border-b border-stone-100 dark:border-stone-800/80 [&:nth-child(7n)]:border-r-0 transition-all cursor-pointer relative select-none',
                           !isCurrentMonth && 'bg-stone-50/70 dark:bg-stone-900/50',
                           isSelected && 'bg-orange-50/60 dark:bg-orange-900/20 ring-2 ring-inset ring-orange-400 z-10',
                           isHoliday && isCurrentMonth && 'bg-rose-50/30 dark:bg-rose-950/15',
@@ -1980,6 +2060,8 @@ export default function App() {
                               const isMultiDay = start.getTime() !== end.getTime();
                               const isStart = isSameDay(day, start);
                               const isEnd = isSameDay(day, end);
+                              const isRowStart = isStart || dayOfWeek === 0;
+                              const isRowEnd = isEnd || dayOfWeek === 6;
 
                               return (
                                 <div
@@ -1994,16 +2076,16 @@ export default function App() {
                                     backgroundColor: isLeave
                                       ? `${event.color || '#4F46E5'}25`
                                       : `${event.color || '#4F46E5'}15`,
-                                    borderLeft: isStart || !isMultiDay ? `3px solid ${event.color || '#4F46E5'}` : 'none',
+                                    borderLeft: isRowStart || !isMultiDay ? `3px solid ${event.color || '#4F46E5'}` : 'none',
                                     color: event.color || '#4F46E5',
-                                    borderTopLeftRadius: isStart || !isMultiDay ? '4px' : '0',
-                                    borderBottomLeftRadius: isStart || !isMultiDay ? '4px' : '0',
-                                    borderTopRightRadius: isEnd || !isMultiDay ? '4px' : '0',
-                                    borderBottomRightRadius: isEnd || !isMultiDay ? '4px' : '0',
-                                    marginLeft: isStart || !isMultiDay ? '0' : '-9px',
-                                    marginRight: isEnd || !isMultiDay ? '0' : '-9px',
-                                    paddingLeft: isStart || !isMultiDay ? '6px' : '10px',
-                                    paddingRight: isEnd || !isMultiDay ? '6px' : '10px',
+                                    borderTopLeftRadius: isRowStart || !isMultiDay ? '4px' : '0',
+                                    borderBottomLeftRadius: isRowStart || !isMultiDay ? '4px' : '0',
+                                    borderTopRightRadius: isRowEnd || !isMultiDay ? '4px' : '0',
+                                    borderBottomRightRadius: isRowEnd || !isMultiDay ? '4px' : '0',
+                                    marginLeft: isRowStart || !isMultiDay ? '0' : '-9px',
+                                    marginRight: isRowEnd || !isMultiDay ? '0' : '-9px',
+                                    paddingLeft: isRowStart || !isMultiDay ? '6px' : '10px',
+                                    paddingRight: isRowEnd || !isMultiDay ? '6px' : '10px',
                                     zIndex: isMultiDay ? 10 : 1,
                                   }}
                                   className={cn(
@@ -2036,22 +2118,24 @@ export default function App() {
                               const isMultiDay = start.getTime() !== end.getTime();
                               const isStart = isSameDay(day, start);
                               const isEnd = isSameDay(day, end);
+                              const isRowStart = isStart || dayOfWeek === 0;
+                              const isRowEnd = isEnd || dayOfWeek === 6;
 
                               return (
                                 <div
                                   key={event.id}
                                   style={{
                                     backgroundColor: `${event.color || '#4F46E5'}18`,
-                                    borderLeft: isStart || !isMultiDay ? `2.5px solid ${event.color || '#4F46E5'}` : 'none',
+                                    borderLeft: isRowStart || !isMultiDay ? `2.5px solid ${event.color || '#4F46E5'}` : 'none',
                                     color: event.color || '#4F46E5',
-                                    borderTopLeftRadius: isStart || !isMultiDay ? '3px' : '0',
-                                    borderBottomLeftRadius: isStart || !isMultiDay ? '3px' : '0',
-                                    borderTopRightRadius: isEnd || !isMultiDay ? '3px' : '0',
-                                    borderBottomRightRadius: isEnd || !isMultiDay ? '3px' : '0',
-                                    marginLeft: isStart || !isMultiDay ? '0' : '-4px',
-                                    marginRight: isEnd || !isMultiDay ? '0' : '-4px',
-                                    paddingLeft: isStart || !isMultiDay ? '2.5px' : '4px',
-                                    paddingRight: isEnd || !isMultiDay ? '2px' : '4px',
+                                    borderTopLeftRadius: isRowStart || !isMultiDay ? '3px' : '0',
+                                    borderBottomLeftRadius: isRowStart || !isMultiDay ? '3px' : '0',
+                                    borderTopRightRadius: isRowEnd || !isMultiDay ? '3px' : '0',
+                                    borderBottomRightRadius: isRowEnd || !isMultiDay ? '3px' : '0',
+                                    marginLeft: isRowStart || !isMultiDay ? '0' : '-4px',
+                                    marginRight: isRowEnd || !isMultiDay ? '0' : '-4px',
+                                    paddingLeft: isRowStart || !isMultiDay ? '2.5px' : '4px',
+                                    paddingRight: isRowEnd || !isMultiDay ? '2px' : '4px',
                                     zIndex: isMultiDay ? 10 : 1,
                                   }}
                                   className={cn(
@@ -2087,7 +2171,7 @@ export default function App() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-[10px] md:text-[11px] font-black text-stone-400 dark:text-stone-500 uppercase tracking-wider mb-0.5 truncate">
-                      本月全家出遊
+                      本月全家活動
                     </p>
                     <p className="text-xl md:text-2xl font-black text-stone-900 dark:text-stone-100">
                       {monthlyStats.familyOutings}{' '}
@@ -2205,6 +2289,12 @@ export default function App() {
                         <h4 className="font-black text-stone-900 dark:text-stone-100 text-sm md:text-base truncate">
                           {event.title}
                         </h4>
+                        {event.companions && (
+                          <div className="flex items-center gap-1 text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate">
+                            <Users size={11} className="shrink-0" />
+                            <span className="truncate">同行：{event.companions.split(',').join('、')}</span>
+                          </div>
+                        )}
                         {(event.time || event.description) && (
                           <div className="flex items-center gap-2 mt-auto pt-1">
                             {event.time && (
@@ -2306,11 +2396,16 @@ export default function App() {
                               <h4 className="font-bold text-stone-900 dark:text-stone-100 text-sm md:text-base">
                                 {event.title}
                               </h4>
-                              {(event.time || event.description) && (
+                              {(event.time || event.companions || event.description) && (
                                 <div className="flex flex-wrap items-center gap-2 mt-1">
                                   {event.time && (
                                     <span className="text-xs font-bold text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-900/20 px-1.5 py-0.5 rounded flex items-center gap-1">
                                       <Clock size={11} /> {formatTimeDisplay(event.time)}
+                                    </span>
+                                  )}
+                                  {event.companions && (
+                                    <span className="text-xs font-medium text-stone-500 dark:text-stone-400 flex items-center gap-1">
+                                      <Users size={11} className="shrink-0" /> 同行：{event.companions.split(',').join('、')}
                                     </span>
                                   )}
                                   {event.description && (
@@ -2437,7 +2532,7 @@ export default function App() {
         preset={isQuickSelectOpen ? quickAddPresets.find((p) => p.id === quickSelectPresetId) ?? null : null}
         selectedDay={selectedDay}
         onSelectMember={(member, preset) => {
-          handleQuickAdd(member, preset);
+          handleQuickAdd(member, preset, selectedDay);
           setIsQuickSelectOpen(false);
         }}
         onClose={() => setIsQuickSelectOpen(false)}
@@ -2446,19 +2541,21 @@ export default function App() {
       <ManagePresetsModal
         isOpen={isManagePresetsOpen}
         presets={quickAddPresets}
-        newPresetTitle={newPresetTitle}
         isSaving={isSavingPresets}
-        onNewTitleChange={setNewPresetTitle}
-        onAddPreset={addPreset}
-        onRemovePreset={removePreset}
         onSave={savePresets}
+        onNotifyError={(msg) => showToast(msg, 'error')}
         onClose={() => setIsManagePresetsOpen(false)}
       />
 
       <DeleteConfirmModal
         isOpen={isDeleteModalOpen}
         isElderlyMode={isElderlyMode}
-        onCancel={() => setIsDeleteModalOpen(false)}
+        isDeleting={isDeletingEvent}
+        onCancel={() => {
+          setIsDeleteModalOpen(false);
+          setEventToDelete(null);
+          setEventToDeleteObj(null);
+        }}
         onConfirm={executeDelete}
       />
 
@@ -2467,6 +2564,7 @@ export default function App() {
         isElderlyMode={isElderlyMode}
         editingEventId={editingEventId}
         newEvent={newEvent}
+        isSubmitting={isSubmittingEvent}
         onChange={setNewEvent}
         onSubmit={handleAddEvent}
         onClose={() => {

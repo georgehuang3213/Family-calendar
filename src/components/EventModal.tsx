@@ -9,6 +9,7 @@ interface EventModalProps {
   isElderlyMode: boolean;
   editingEventId: string | number | null;
   newEvent: EventFormState;
+  isSubmitting?: boolean;
   onChange: React.Dispatch<React.SetStateAction<EventFormState>>;
   onSubmit: (e: React.FormEvent) => void;
   onClose: () => void;
@@ -19,22 +20,27 @@ export function EventModal({
   isElderlyMode,
   editingEventId,
   newEvent,
+  isSubmitting = false,
   onChange,
   onSubmit,
   onClose,
 }: EventModalProps) {
   if (!isOpen) return null;
 
-  const isLeavePresetTitle = (LEAVE_TITLES as readonly string[]).includes(newEvent.title || '');
-  // Keep end_date / time inputs visible if an existing event already has multi-day span or time set.
-  const showEndAndTime =
-    !isLeavePresetTitle ||
-    (Boolean(newEvent.end_date) && newEvent.end_date > newEvent.start_date) ||
-    Boolean(newEvent.start_time || newEvent.end_time);
+  const isLeavePresetTitle = (LEAVE_TITLES as readonly string[]).includes((newEvent.title || '').trim());
+  // Keep time inputs visible if not a leave preset or if time is already populated. End date is always visible to support multi-day leave.
+  const showTimeInputs =
+    !isLeavePresetTitle || Boolean(newEvent.start_time || newEvent.end_time || newEvent.time);
 
   return (
-    <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-md z-50 flex items-end md:items-center justify-center p-0 md:p-4">
-      <div className="bg-white dark:bg-stone-900 rounded-t-3xl md:rounded-2xl shadow-2xl w-full md:max-w-md overflow-hidden animate-in slide-in-from-bottom md:zoom-in duration-300 max-h-[90vh] flex flex-col border-t md:border border-stone-100 dark:border-stone-800">
+    <div
+      className="fixed inset-0 bg-stone-900/60 backdrop-blur-md z-50 flex items-end md:items-center justify-center p-0 md:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-stone-900 rounded-t-3xl md:rounded-2xl shadow-2xl w-full md:max-w-md overflow-hidden animate-in slide-in-from-bottom md:zoom-in duration-300 max-h-[90vh] flex flex-col border-t md:border border-stone-100 dark:border-stone-800"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="w-10 h-1 bg-stone-300 dark:bg-stone-700 rounded-full mx-auto mt-2.5 mb-0.5 md:hidden shrink-0" />
         <div className="px-5 py-3.5 border-b border-stone-100 dark:border-stone-800 flex items-center justify-between bg-stone-50/50 dark:bg-stone-800/50 shrink-0">
           <div className="flex flex-col">
@@ -74,12 +80,11 @@ export function EventModal({
                 onChange={(e) => {
                   const title = e.target.value;
                   onChange((prev) => {
-                    const isLeave = (LEAVE_TITLES as readonly string[]).includes(title);
+                    const isLeave = (LEAVE_TITLES as readonly string[]).includes(title.trim());
                     if (isLeave && !editingEventId) {
                       return {
                         ...prev,
                         title,
-                        end_date: prev.start_date,
                         start_time: '',
                         end_time: '',
                         time: '',
@@ -96,7 +101,7 @@ export function EventModal({
               />
             </div>
 
-            <div className={cn('grid gap-3', showEndAndTime ? 'grid-cols-2' : 'grid-cols-1')}>
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className={cn('block font-black text-stone-500 dark:text-stone-400 uppercase tracking-widest mb-1.5', isElderlyMode ? 'text-xl' : 'text-xs')}>
                   日期
@@ -110,7 +115,7 @@ export function EventModal({
                     onChange((prev) => ({
                       ...prev,
                       start_date: v,
-                      end_date: prev.end_date === prev.start_date || prev.end_date < v ? v : prev.end_date,
+                      end_date: !prev.end_date || prev.end_date === prev.start_date || prev.end_date < v ? v : prev.end_date,
                     }));
                   }}
                   className={cn(
@@ -119,23 +124,22 @@ export function EventModal({
                   )}
                 />
               </div>
-              {showEndAndTime && (
-                <div>
-                  <label className={cn('block font-black text-stone-500 dark:text-stone-400 uppercase tracking-widest mb-1.5', isElderlyMode ? 'text-xl' : 'text-xs')}>
-                    結束日期
-                  </label>
-                  <input
-                    required
-                    type="date"
-                    value={newEvent.end_date || ''}
-                    onChange={(e) => onChange((prev) => ({ ...prev, end_date: e.target.value }))}
-                    className={cn(
-                      'w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all font-medium text-stone-900 dark:text-stone-100',
-                      isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-4 py-2.5 text-sm'
-                    )}
-                  />
-                </div>
-              )}
+              <div>
+                <label className={cn('block font-black text-stone-500 dark:text-stone-400 uppercase tracking-widest mb-1.5', isElderlyMode ? 'text-xl' : 'text-xs')}>
+                  結束日期
+                </label>
+                <input
+                  required
+                  type="date"
+                  min={newEvent.start_date || undefined}
+                  value={newEvent.end_date || ''}
+                  onChange={(e) => onChange((prev) => ({ ...prev, end_date: e.target.value }))}
+                  className={cn(
+                    'w-full bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none transition-all font-medium text-stone-900 dark:text-stone-100',
+                    isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-4 py-2.5 text-sm'
+                  )}
+                />
+              </div>
             </div>
 
             {newEvent.start_date && newEvent.end_date && newEvent.end_date > newEvent.start_date && (
@@ -148,7 +152,7 @@ export function EventModal({
               </p>
             )}
 
-            {showEndAndTime && (
+            {showTimeInputs && (
               <div className="space-y-2">
                 {editingEventId && newEvent.time && !newEvent.start_time && !newEvent.end_time && (
                   <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/40 text-xs">
@@ -314,12 +318,13 @@ export function EventModal({
             <div className="pt-2 pb-6 md:pb-2">
               <button
                 type="submit"
+                disabled={isSubmitting}
                 className={cn(
-                  'w-full bg-orange-600 text-white rounded-xl font-black uppercase tracking-widest hover:bg-orange-700 active:scale-[0.98] transition-all shadow-lg shadow-orange-200 dark:shadow-none',
+                  'w-full bg-orange-600 text-white rounded-xl font-black uppercase tracking-widest hover:bg-orange-700 active:scale-[0.98] transition-all shadow-lg shadow-orange-200 dark:shadow-none disabled:opacity-50 disabled:cursor-not-allowed',
                   isElderlyMode ? 'py-6 text-3xl' : 'py-3.5 text-sm'
                 )}
               >
-                {editingEventId ? '更新活動' : '儲存活動'}
+                {isSubmitting ? '儲存中...' : editingEventId ? '更新活動' : '儲存活動'}
               </button>
             </div>
           </form>

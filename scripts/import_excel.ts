@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb, bumpEventsRev } from '../lib/firebaseAdmin.js';
 import { normalizeEventDate } from '../lib/taipeiTime.js';
+import { MEMBER_COLORS } from '../shared/constants.js';
 
 const EXCEL_DATA = [
   { title: '家族旅遊', start_date: '2026/3/28', end_date: '2026/3/29', time: '', member_name: '全家', color: '#111827', companions: '' },
@@ -92,6 +93,7 @@ async function importFromUpload() {
     const formattedItem = {
       ...item,
       id,
+      color: MEMBER_COLORS[item.member_name] || item.color || '#4F46E5',
       description: '',
       is_important: false,
       start_date: String(normalizeEventDate(item.start_date)),

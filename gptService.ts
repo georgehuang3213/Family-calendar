@@ -20,7 +20,7 @@ export interface ChatMessage {
 const MAX_CONTEXT_EVENTS = 150;
 
 /**
- * Fetch upcoming calendar context from Firestore as a readable string.
+ * Fetch recent past (last 30 days) and upcoming calendar context from Firestore as a readable string.
  */
 async function getCalendarEventsContext(): Promise<string> {
   const db = getDb();
@@ -30,46 +30,54 @@ async function getCalendarEventsContext(): Promise<string> {
 
   try {
     const snapshot = await db.collection('events').get();
-    let events: any[] = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
-
     const todayStr = formatTaipeiDate();
+    const d = new Date();
+    d.setDate(d.getDate() - 30);
+    const minPastStr = formatTaipeiDate(d);
 
-    // Filter out past events (normalize legacy dates if needed)
-    events = events.filter((e) => {
-      const start = normalizeEventDate(e.start_date);
-      const end = normalizeEventDate(e.end_date || e.start_date);
-      return typeof end === 'string' && end >= todayStr && typeof start === 'string';
-    });
+    let events: any[] = snapshot.docs
+      .map((doc) => {
+        const raw = doc.data() || {};
+        const start = normalizeEventDate(raw.start_date);
+        const end = normalizeEventDate(raw.end_date || raw.start_date);
+        return {
+          ...raw,
+          id: doc.id,
+          start_date: typeof start === 'string' ? start : '',
+          end_date: typeof end === 'string' ? end : typeof start === 'string' ? start : '',
+        };
+      })
+      .filter((e) => e.start_date && e.end_date && e.end_date >= minPastStr);
 
     if (events.length === 0) {
-      return '目前行事曆上沒有任何未來的行程。';
+      return '目前行事曆上沒有近期的行程。';
     }
 
     // Sort by date then time
     events.sort((a, b) => {
-      const dateCompare = String(a.start_date || '').localeCompare(String(b.start_date || ''));
+      const dateCompare = a.start_date.localeCompare(b.start_date);
       if (dateCompare !== 0) return dateCompare;
       return String(a.time || '').localeCompare(String(b.time || ''));
     });
 
+    const upcomingCount = events.filter((e) => e.end_date >= todayStr).length;
     const truncated = events.length > MAX_CONTEXT_EVENTS;
-    const sliced = events.slice(0, MAX_CONTEXT_EVENTS);
+    // Prefer keeping upcoming events if total exceeds MAX_CONTEXT_EVENTS
+    const sliced = truncated
+      ? events.slice(Math.max(0, events.length - MAX_CONTEXT_EVENTS))
+      : events;
 
-    let context = '【目前家庭行事曆上的行程表】:\n';
+    let context = `【目前家庭行事曆上的行程表 (含近 30 天歷史與未來行程，今日為 ${todayStr})】:\n`;
     sliced.forEach((e) => {
       const importantTag = e.is_important ? ' (⚠️重要)' : '';
-      const endDate = e.end_date || e.start_date;
-      const dateStr = e.start_date === endDate ? e.start_date : `${e.start_date} 至 ${endDate}`;
+      const dateStr = e.start_date === e.end_date ? e.start_date : `${e.start_date} 至 ${e.end_date}`;
       context += `- ID: ${e.id} | 日期: ${dateStr} | 成員: ${e.member_name} | 標題: ${e.title} | 時間: ${e.time || '整天'}${importantTag}`;
       if (e.companions) context += ` | 同行伴同者: ${e.companions}`;
       if (e.description) context += ` | 備註: ${e.description}`;
       context += '\n';
     });
     if (truncated) {
-      context += `（僅顯示最近 ${MAX_CONTEXT_EVENTS} 筆未來行程，總計 ${events.length} 筆）\n`;
+      context += `（僅顯示最近 ${MAX_CONTEXT_EVENTS} 筆行程，總計 ${events.length} 筆，其中未來行程 ${upcomingCount} 筆）\n`;
     }
 
     return context;
@@ -79,23 +87,39 @@ async function getCalendarEventsContext(): Promise<string> {
   }
 }
 
+type ActionItem = { action?: string; data?: any };
+
 /**
- * Parse the JSON payload emitted after [JSON_ACTION], tolerating optional markdown code fences.
+ * Parse the JSON payload emitted after [JSON_ACTION], supporting either a single object or an array of actions.
  */
-function parseActionPayload(raw: string): { action?: string; data?: any } | null {
+function parseActionPayload(raw: string): ActionItem[] | null {
   let cleaned = raw.trim();
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenceMatch) {
     cleaned = fenceMatch[1].trim();
   }
+  const normalize = (parsed: unknown): ActionItem[] | null => {
+    if (Array.isArray(parsed)) return parsed.slice(0, 10);
+    if (parsed && typeof parsed === 'object') return [parsed as ActionItem];
+    return null;
+  };
   try {
-    return JSON.parse(cleaned);
+    return normalize(JSON.parse(cleaned));
   } catch {
+    const arrStart = cleaned.indexOf('[');
+    const arrEnd = cleaned.lastIndexOf(']');
+    if (arrStart !== -1 && arrEnd > arrStart) {
+      try {
+        return normalize(JSON.parse(cleaned.slice(arrStart, arrEnd + 1)));
+      } catch {
+        // fallback to single object
+      }
+    }
     const startIdx = cleaned.indexOf('{');
     const endIdx = cleaned.lastIndexOf('}');
     if (startIdx !== -1 && endIdx > startIdx) {
       try {
-        return JSON.parse(cleaned.slice(startIdx, endIdx + 1));
+        return normalize(JSON.parse(cleaned.slice(startIdx, endIdx + 1)));
       } catch {
         return null;
       }
@@ -216,8 +240,10 @@ export async function executeGptAction(
         updateData.is_important = Boolean(data.is_important);
       }
       if (typeof data.member_name === 'string' && (FAMILY_MEMBERS as readonly string[]).includes(data.member_name)) {
-        updateData.member_name = data.member_name;
-        updateData.color = MEMBER_COLORS[data.member_name] || '#4F46E5';
+        if (data.member_name !== existing.member_name) {
+          updateData.member_name = data.member_name;
+          updateData.color = MEMBER_COLORS[data.member_name] || '#4F46E5';
+        }
       }
 
       await docRef.update(updateData);
@@ -304,7 +330,7 @@ ${calendarContext}
 【注意事項】：
 - 回答語調請務必親切溫馨，可以用一些口語或表情（例如 😊✨👋）。
 - 用戶可能說「幫我排休明天」，如果今天日期是 2026-05-21，明天就是 2026-05-22，請幫他正確換算日期！
-- 只能輸出一個 JSON_ACTION，且只能在最後一行！
+- 只能輸出一個 [JSON_ACTION] 區塊，並放在最後一行！若用戶一次要求多筆操作（例如多天不連續的排休），請輸出 JSON 陣列 [{"action":...}, {"action":...}]（最多 10 筆）。
 - 不要將 JSON 放進 \`\`\` 這種 markdown code block。必須緊隨在 [JSON_ACTION] 標記下一行，例如：
   好的，沒問題！已經為宣綸排好 5/25 的排休囉！😊
   [JSON_ACTION]
@@ -352,18 +378,31 @@ ${calendarContext}
 
       assistantReply = speech;
 
-      const actionObj = parseActionPayload(rawActionStr);
-      if (
-        actionObj &&
-        (actionObj.action === 'create' || actionObj.action === 'update' || actionObj.action === 'delete') &&
-        actionObj.data !== undefined
-      ) {
-        const actionResult = await executeGptAction(actionObj.action, actionObj.data);
-        if (actionResult.success) {
-          actionExecutedText = actionResult.message;
-          assistantReply += `\n\n✨ 【自動排程動作】：${actionResult.message} 😊`;
-        } else {
-          assistantReply += `\n\n⚠️ 【排程動作失敗】：${actionResult.message}`;
+      const actionItems = parseActionPayload(rawActionStr);
+      const validItems = (actionItems || []).filter(
+        (item) =>
+          item &&
+          (item.action === 'create' || item.action === 'update' || item.action === 'delete') &&
+          item.data !== undefined
+      );
+
+      if (validItems.length > 0) {
+        const successes: string[] = [];
+        const failures: string[] = [];
+        for (const item of validItems) {
+          const actionResult = await executeGptAction(item.action as 'create' | 'update' | 'delete', item.data);
+          if (actionResult.success) {
+            successes.push(actionResult.message);
+          } else {
+            failures.push(actionResult.message);
+          }
+        }
+        if (successes.length > 0) {
+          actionExecutedText = successes.join('；');
+          assistantReply += `\n\n✨ 【自動排程動作】：${successes.join('\n')} 😊`;
+        }
+        if (failures.length > 0) {
+          assistantReply += `\n\n⚠️ 【部分排程失敗】：${failures.join('\n')}`;
         }
       } else {
         console.error('❌ Failed to parse ChatGPT action JSON:', rawActionStr);

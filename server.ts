@@ -58,6 +58,27 @@ if (lineConfig.channelAccessToken && lineConfig.channelSecret) {
   }
 }
 
+const MAX_LINE_TEXT_LENGTH = 4900;
+const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
+
+function truncateLineText(text: string, max: number = MAX_LINE_TEXT_LENGTH): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 16)}\n…（內容過長已截斷）`;
+}
+
+function maskId(id: string | undefined): string {
+  if (!id || id.length < 8) return id ? '***' : 'unknown';
+  return `${id.slice(0, 4)}...${id.slice(-4)}`;
+}
+
+async function replyLineText(replyToken: string, text: string) {
+  if (!lineClient) return;
+  return lineClient.replyMessage(replyToken, {
+    type: 'text',
+    text: truncateLineText(text),
+  });
+}
+
 async function sendLineNotification(message: string) {
   const groupId = process.env.LINE_GROUP_ID;
   if (!lineClient) {
@@ -67,7 +88,7 @@ async function sendLineNotification(message: string) {
     throw new Error('環境變數中缺少 LINE_GROUP_ID');
   }
   try {
-    await lineClient.pushMessage(groupId, { type: 'text', text: message });
+    await lineClient.pushMessage(groupId, { type: 'text', text: truncateLineText(message) });
     console.log('✅ LINE notification sent');
   } catch (err: any) {
     console.error('❌ LINE notification failed:', err.originalError?.response?.data || err.message);
@@ -298,15 +319,8 @@ async function startServer() {
     if (req.path === '/api/line/webhook') {
       const originalSend = res.send;
       const originalEnd = res.end;
-      const originalStatus = res.status;
 
       let resBody = '';
-      let statusCode = 200;
-
-      res.status = function (code: any) {
-        statusCode = code;
-        return originalStatus.apply(this, arguments as any);
-      };
 
       res.send = function (chunk: any) {
         if (chunk) resBody += chunk.toString();
@@ -323,7 +337,7 @@ async function startServer() {
             resBody += JSON.stringify(chunk);
           }
         }
-        logToDebugFile(`Response ended with status ${statusCode}. Body: ${resBody}`);
+        logToDebugFile(`Response ended with status ${res.statusCode}. Body: ${resBody}`);
         return originalEnd.apply(this, arguments as any);
       };
 
@@ -361,7 +375,14 @@ async function startServer() {
           logToDebugFile('⚠️ Received LINE webhook with no events array in body.');
           return res.json({ success: true, warning: 'no_events' });
         }
-        logToDebugFile(`📦 Received ${events.length} LINE events: ${JSON.stringify(events)}`);
+        const safeSummary = events.map((ev: any) => ({
+          type: ev.type,
+          sourceType: ev.source?.type,
+          sourceId: maskId(ev.source?.groupId || ev.source?.roomId || ev.source?.userId),
+          messageType: ev.message?.type,
+          textLength: typeof ev.message?.text === 'string' ? ev.message.text.length : undefined,
+        }));
+        logToDebugFile(`📦 Received ${events.length} LINE events: ${JSON.stringify(safeSummary)}`);
         await Promise.all(events.map(handleLineEvent)).catch((err) => {
           logToDebugFile(`❌ Async line event error: ${err.message}`);
           console.error('❌ Async line event error:', err);
@@ -369,8 +390,17 @@ async function startServer() {
         res.json({ success: true });
       } catch (err) {
         console.error('❌ LINE Webhook Error during processing:', err);
-        res.status(500).end();
+        res.status(500).json({ error: 'Webhook processing failed' });
       }
+    },
+    (err: any, _req: any, res: any, _next: any) => {
+      const isSignatureErr =
+        err?.name === 'SignatureValidationFailed' ||
+        err?.statusCode === 401 ||
+        err?.status === 401;
+      const status = isSignatureErr ? 401 : err?.statusCode || err?.status || 500;
+      logToDebugFile(`❌ LINE Webhook middleware error (${status}): ${err?.message || 'Unknown error'}`);
+      res.status(status).json({ error: isSignatureErr ? 'Invalid LINE signature' : 'Webhook error' });
     }
   );
 
@@ -389,10 +419,24 @@ async function startServer() {
   const familyKeyFailures = new Map<string, { count: number; firstFailAt: number }>();
   const FAMILY_KEY_MAX_FAILURES = 10;
   const FAMILY_KEY_WINDOW_MS = 15 * 60 * 1000;
+  const FAMILY_KEY_MAX_ENTRIES = 1000;
 
   function getClientIp(req: any): string {
+    const vercelFwd = req.headers['x-vercel-forwarded-for'];
+    if (typeof vercelFwd === 'string' && vercelFwd.length > 0) {
+      const parts = vercelFwd.split(',').map((s: string) => s.trim()).filter(Boolean);
+      if (parts.length > 0) return parts[parts.length - 1];
+    }
+    const realIp = req.headers['x-real-ip'];
+    if (typeof realIp === 'string' && realIp.trim().length > 0) {
+      return realIp.trim();
+    }
     const fwd = req.headers['x-forwarded-for'];
-    if (typeof fwd === 'string' && fwd.length > 0) return fwd.split(',')[0].trim();
+    if (typeof fwd === 'string' && fwd.length > 0) {
+      // Rightmost entry is added by the trusted reverse proxy closest to the app
+      const parts = fwd.split(',').map((s: string) => s.trim()).filter(Boolean);
+      if (parts.length > 0) return parts[parts.length - 1];
+    }
     return req.socket?.remoteAddress || 'unknown';
   }
 
@@ -408,9 +452,14 @@ async function startServer() {
 
   function recordFamilyKeyFailure(ip: string) {
     const now = Date.now();
-    if (familyKeyFailures.size > 500) {
+    if (familyKeyFailures.size >= FAMILY_KEY_MAX_ENTRIES) {
       for (const [key, rec] of familyKeyFailures) {
         if (now - rec.firstFailAt > FAMILY_KEY_WINDOW_MS) familyKeyFailures.delete(key);
+      }
+      while (familyKeyFailures.size >= FAMILY_KEY_MAX_ENTRIES) {
+        const oldestKey = familyKeyFailures.keys().next().value;
+        if (oldestKey === undefined) break;
+        familyKeyFailures.delete(oldestKey);
       }
     }
     const rec = familyKeyFailures.get(ip);
@@ -877,6 +926,22 @@ async function startServer() {
     }
   });
 
+  function parseEventStartMinutes(rawTime: unknown): { hour: number; minute: number } | null {
+    if (!rawTime) return null;
+    const s = String(rawTime).trim();
+    const isPM = /^(下午|晚上|pm)/i.test(s) || /\bpm\b/i.test(s);
+    const isAM = /^(上午|早上|凌晨|am)/i.test(s) || /\bam\b/i.test(s);
+    const cleaned = s.replace(/^(上午|早上|凌晨|下午|晚上|am|pm)\s*/i, '');
+    const match = cleaned.match(/^(\d{1,2})[:：點](\d{2})?/);
+    if (!match) return null;
+    let h = Number(match[1]);
+    const m = match[2] ? Number(match[2]) : 0;
+    if (isPM && h >= 1 && h <= 11) h += 12;
+    if (isAM && h === 12) h = 0;
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return { hour: h, minute: m };
+  }
+
   // API: Hourly Important Reminder (Cron)
   app.get('/api/cron/hourly-reminder', requireCronSecret, async (req, res) => {
     try {
@@ -894,56 +959,335 @@ async function startServer() {
 
       console.log(`📡 Checking for important reminders on ${targetDateStr} in window [${windowStartStr}, +15min)`);
 
-      const snapshot = await database
-        .collection('events')
-        .where('start_date', '==', targetDateStr)
-        .where('is_important', '==', true)
-        .get();
-      const events = snapshot.docs.map((doc) => ({ ...doc.data() }));
+      const snapshot = await database.collection('events').where('is_important', '==', true).get();
+      const events = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
 
       const [wh, wm] = windowStartStr.split(':').map(Number);
       const windowStartMins = wh * 60 + wm;
 
-      const reminders = events.filter((e: any) => {
-        if (!e.time) return false;
-        const match = String(e.time).trim().match(/^(\d{1,2}):(\d{2})/);
-        if (!match) return false;
-        const h = Number(match[1]);
-        const m = Number(match[2]);
-        if (h < 0 || h > 23 || m < 0 || m > 59) return false;
-
-        const eventTotalMins = h * 60 + m;
-        return eventTotalMins >= windowStartMins && eventTotalMins < windowStartMins + 15;
-      });
+      const reminders = events
+        .map((e: any) => {
+          const normStart = normalizeEventDate(e.start_date);
+          if (normStart !== targetDateStr) return null;
+          const parsedTime = parseEventStartMinutes(e.time);
+          if (!parsedTime) return null;
+          const eventTotalMins = parsedTime.hour * 60 + parsedTime.minute;
+          if (eventTotalMins < windowStartMins || eventTotalMins >= windowStartMins + 15) return null;
+          const hhmmKey = `${String(parsedTime.hour).padStart(2, '0')}:${String(parsedTime.minute).padStart(2, '0')}`;
+          return { event: e, reminderKey: `${e.id}_${targetDateStr}_${hhmmKey}` };
+        })
+        .filter((item): item is { event: any; reminderKey: string } => item !== null);
 
       if (reminders.length === 0) {
         return res.json({ success: true, message: 'No reminders due' });
       }
 
-      if (!force) {
-        const cronDoc = await database.collection('system_config').doc('cron_state').get();
-        if (cronDoc.exists && cronDoc.data()?.lastReminderSlot === slotKey) {
-          return res.json({ success: true, skipped: true, reason: 'already_sent_slot', slot: slotKey });
+      const cronRef = database.collection('system_config').doc('cron_state');
+      const cronDoc = await cronRef.get();
+      const existingSent: Record<string, string> =
+        cronDoc.exists && cronDoc.data()?.sentReminders && typeof cronDoc.data()?.sentReminders === 'object'
+          ? { ...cronDoc.data()!.sentReminders }
+          : {};
+
+      const cutoffDate = addDaysToDateStr(targetDateStr, -2);
+      for (const [k, dateVal] of Object.entries(existingSent)) {
+        if (typeof dateVal !== 'string' || dateVal < cutoffDate) {
+          delete existingSent[k];
         }
       }
 
-      for (const e of reminders) {
+      const dueReminders = force
+        ? reminders
+        : reminders.filter((item) => !existingSent[item.reminderKey]);
+
+      if (dueReminders.length === 0) {
+        return res.json({ success: true, skipped: true, reason: 'already_sent_all', slot: slotKey });
+      }
+
+      let sentCount = 0;
+      for (const { event: e, reminderKey } of dueReminders) {
         let msg = `🔔 【重要行程提醒】\n活動將在約 1 小時後開始！\n\n📌 主旨：${e.title}\n🕒 時間：${e.time}\n👤 對象：${e.member_name}\n`;
         if (e.description) msg += `📝 備註：${e.description}`;
         await sendLineNotification(msg.trim());
+        existingSent[reminderKey] = targetDateStr;
+        sentCount += 1;
+        await cronRef.set(
+          { sentReminders: existingSent, lastReminderSlot: slotKey, lastReminderAt: FieldValue.serverTimestamp() },
+          { merge: true }
+        );
       }
 
-      await database
-        .collection('system_config')
-        .doc('cron_state')
-        .set({ lastReminderSlot: slotKey, lastReminderAt: FieldValue.serverTimestamp() }, { merge: true });
-
-      res.json({ success: true, count: reminders.length, slot: slotKey });
+      res.json({ success: true, count: sentCount, slot: slotKey });
     } catch (error: any) {
       console.error('❌ GET /api/cron/hourly-reminder Error:', error);
       res.status(500).json({ error: error.message });
     }
   });
+
+  function isAuthorizedLineSource(source: any): boolean {
+    const allowedGroupId = (process.env.LINE_GROUP_ID || '').trim();
+    const allowedUserIds = (process.env.LINE_ALLOWED_USER_IDS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (!source) return false;
+    if (source.type === 'group') {
+      return Boolean(allowedGroupId && source.groupId === allowedGroupId);
+    }
+    if (source.type === 'room') {
+      return Boolean(allowedGroupId && source.roomId === allowedGroupId);
+    }
+    if (source.type === 'user') {
+      return allowedUserIds.length > 0 && allowedUserIds.includes(source.userId);
+    }
+    return false;
+  }
+
+  async function handleLineTextCommand(
+    replyToken: string,
+    source: any,
+    rawText: string,
+    replyPrefix: string = ''
+  ) {
+    if (!lineClient) return;
+    const text = rawText.trim();
+    const cmdText = replyPrefix ? text.replace(/[。！!？?\s]+$/g, '').trim() : text;
+    const reply = (body: string) => replyLineText(replyToken, replyPrefix + body);
+
+    // 指令 1: 取得 ID（任何來源皆可取得自己的 ID 以便設定環境變數）
+    if (cmdText.toLowerCase() === 'id' || cmdText === '群組id' || cmdText === '我的id') {
+      const id = source?.groupId || source?.roomId || source?.userId;
+      return reply(`您的 ID 是：\n${id}`);
+    }
+
+    // 未授權來源（非指定群組或未在 LINE_ALLOWED_USER_IDS 白名單的私訊）不回應行事曆與 AI 操作
+    if (!isAuthorizedLineSource(source)) {
+      logToDebugFile(
+        `Blocked unauthorized LINE source (${source?.type}:${maskId(source?.groupId || source?.roomId || source?.userId)})`
+      );
+      return;
+    }
+
+    // 指令 4: 重要行程
+    if (cmdText === '重要行程' || cmdText === '重要' || cmdText === '重要事項') {
+      try {
+        const database = getDb();
+        if (!database) {
+          return reply('抱歉，資料庫連線中，請稍後再試。');
+        }
+
+        const nowStr = formatTaipeiDate();
+        const snapshot = await database.collection('events').get();
+        const allEvents = snapshot.docs.map((doc) => doc.data());
+
+        const filtered = allEvents
+          .filter((e: any) => {
+            if (!e.is_important) return false;
+            const end = normalizeEventDate(e.end_date || e.start_date || '');
+            return typeof end === 'string' && end >= nowStr;
+          })
+          .sort((a: any, b: any) =>
+            String(normalizeEventDate(a.start_date) || '').localeCompare(
+              String(normalizeEventDate(b.start_date) || '')
+            )
+          );
+
+        if (filtered.length === 0) {
+          return reply('🔔 目前沒有標記為重要的未來行程喔！');
+        }
+
+        let msg = '🌟 置頂重要行程公告：\n\n';
+        filtered.forEach((e: any, index: number) => {
+          const startDate = String(normalizeEventDate(e.start_date) || '');
+          msg += `${index + 1}. [${startDate.slice(5)}] ${e.title}\n`;
+          if (e.member_name) msg += `   👤 負責：${e.member_name}\n`;
+          if (e.description) msg += `   📝 備註：${e.description}\n`;
+          msg += '\n';
+        });
+
+        return reply(msg.trim());
+      } catch (dbErr) {
+        console.error('❌ Database query failed in LINE event:', dbErr);
+        return reply('讀取重要行程時發生錯誤。');
+      }
+    }
+
+    // 指令 2: 行程查詢系列（固定指令 + [人名]行程，避免誤攔截 AI 自然語言問句）
+    const fixedScheduleCommands = ['今天行程', '今日行程', '當日行程', '明天行程', '明日行程', '近期行程', '本週行程'];
+    const memberScheduleQuery = extractMemberScheduleQuery(cmdText);
+    if (fixedScheduleCommands.includes(cmdText) || memberScheduleQuery !== null) {
+      try {
+        const database = getDb();
+        if (!database) {
+          return reply('抱歉，資料庫連線中，請稍後再試。');
+        }
+
+        const nowStr = formatTaipeiDate();
+        let startDateStr = nowStr;
+        let isRange = false;
+        let rangeDays = 1;
+        const filterMember = memberScheduleQuery || '';
+
+        if (cmdText.includes('明天') || cmdText.includes('明日')) {
+          startDateStr = addDaysToDateStr(nowStr, 1);
+        } else if (cmdText.includes('近期') || cmdText.includes('本週')) {
+          isRange = true;
+          rangeDays = 7;
+        } else if (filterMember) {
+          isRange = true;
+          rangeDays = 7;
+        }
+
+        const endDateStr = addDaysToDateStr(startDateStr, rangeDays - 1);
+
+        const snapshot = await database.collection('events').get();
+        const allEvents = snapshot.docs.map((doc) => doc.data());
+
+        const importantEvents = allEvents
+          .filter((e: any) => {
+            if (!e.is_important) return false;
+            const end = normalizeEventDate(e.end_date || e.start_date || '');
+            return typeof end === 'string' && end >= nowStr;
+          })
+          .sort((a: any, b: any) =>
+            String(normalizeEventDate(a.start_date) || '').localeCompare(
+              String(normalizeEventDate(b.start_date) || '')
+            )
+          );
+
+        const filtered = allEvents
+          .filter((e: any) => {
+            const evStart = String(normalizeEventDate(e.start_date) || '');
+            const evEnd = String(normalizeEventDate(e.end_date || e.start_date) || evStart);
+            if (!evStart) return false;
+
+            const dateMatch = isRange
+              ? evStart <= endDateStr && evEnd >= startDateStr
+              : evStart <= startDateStr && evEnd >= startDateStr;
+
+            const memberMatch = filterMember
+              ? String(e.member_name || '').includes(filterMember) ||
+                String(e.companions || '').includes(filterMember)
+              : true;
+            return dateMatch && memberMatch;
+          })
+          .sort(
+            (a: any, b: any) =>
+              String(normalizeEventDate(a.start_date) || '').localeCompare(
+                String(normalizeEventDate(b.start_date) || '')
+              ) || String(a.time || '').localeCompare(String(b.time || ''))
+          );
+
+        if (filtered.length === 0 && importantEvents.length === 0) {
+          let emptyMsg = `📅 ${isRange ? `${startDateStr} ~ ${endDateStr}` : startDateStr}\n`;
+          emptyMsg += filterMember ? `未來 7 天找不到 ${filterMember} 的行程喔！` : '沒有排定的行程喔！✨';
+          return reply(emptyMsg);
+        }
+
+        let msg = '';
+
+        if (!isRange && startDateStr === nowStr) {
+          const holiday = await getTodayHoliday(getTaipeiYear(), nowStr);
+          if (holiday) {
+            msg += `🎉 【特別節日告知】\n今天是「${holiday}」！祝大家節日快樂！\n────────────────\n`;
+          }
+        }
+
+        if (importantEvents.length > 0 && !filterMember) {
+          const MAX_PINNED = 5;
+          msg += '🌟 【置頂重要公告】\n';
+          importantEvents.slice(0, MAX_PINNED).forEach((e: any) => {
+            const normDate = String(normalizeEventDate(e.start_date) || '');
+            msg += `📍 [${normDate.slice(5)}] ${e.title}${e.time ? ' (' + e.time + ')' : ''}\n`;
+          });
+          if (importantEvents.length > MAX_PINNED) {
+            msg += `（尚有 ${importantEvents.length - MAX_PINNED} 則，輸入「重要行程」查看全部）\n`;
+          }
+          msg += '──────────────\n';
+        }
+
+        const summaryLabel = filterMember
+          ? `未來 7 天行程摘要 (${filterMember})`
+          : isRange
+            ? '近期 7 天行程摘要'
+            : cmdText.includes('明天') || cmdText.includes('明日')
+              ? '明天行程摘要'
+              : '今日行程摘要';
+        msg += `📅 ${summaryLabel}：\n\n`;
+
+        if (filtered.length > 0) {
+          filtered.forEach((e: any, index: number) => {
+            const normDate = String(normalizeEventDate(e.start_date) || '');
+            msg += `${index + 1}. ${isRange ? '[' + normDate.slice(5) + '] ' : ''}[${e.member_name}] ${e.title}`;
+            if (e.time) msg += ` (${e.time})`;
+            msg += '\n';
+          });
+        } else {
+          msg += '(此時段暫無一般行程)\n';
+        }
+
+        return reply(msg.trim());
+      } catch (dbErr) {
+        console.error('❌ Database query failed in LINE event:', dbErr);
+        return reply('讀取行程時發生錯誤，請聯絡管理員。');
+      }
+    }
+
+    // 指令 3: 天氣狀況
+    if (cmdText === '天氣' || cmdText === '現在天氣' || cmdText === '今日天氣') {
+      const weather = await getTodayWeather();
+      const holiday = await getTodayHoliday(getTaipeiYear(), formatTaipeiDate());
+      let msg = `⛅ 目前氣象狀況：\n${weather || '暫時無法取得天氣資訊'}`;
+      if (holiday) msg += `\n\n🏮 今日節慶：${holiday}`;
+      return reply(msg);
+    }
+
+    // 指令 5: 指令說明
+    if (cmdText === '幫助' || cmdText === '說明' || cmdText === 'help') {
+      return reply(
+        '🤖 機器人指令說明：\n\n' +
+          '1. 「今天行程」：看今天的排程\n' +
+          '2. 「明天行程」：看明天的排程\n' +
+          '3. 「近期行程」：看未來一週的排程\n' +
+          '4. 「[人名]行程」：看特定人的行程 (如: 喬裕行程)\n' +
+          '5. 「重要行程」：查看所有標記為重要的活動\n' +
+          '6. 「天氣」：看目前天氣與節慶\n' +
+          '7. 「id」：取得對話 ID\n' +
+          '8. 「智慧助理」：輸入「AI 幫我查下週誰排休」或私聊白名單成員進行 AI 智慧排程與對話\n' +
+          '9. 「幫助」：顯示此說明'
+      );
+    }
+
+    // --- ChatGPT 智慧對話＆排程功能 ---
+    const lowercaseText = text.toLowerCase();
+    const isGroup = source?.type === 'group' || source?.type === 'room';
+    let shouldTriggerChatGPT = false;
+    let queryText = text;
+
+    for (const t of AI_TRIGGERS) {
+      if (lowercaseText.startsWith(t)) {
+        shouldTriggerChatGPT = true;
+        queryText = text.substring(t.length).trim();
+        break;
+      }
+    }
+
+    if (!isGroup || replyPrefix) {
+      shouldTriggerChatGPT = true;
+    }
+
+    if (shouldTriggerChatGPT && queryText.length > 0) {
+      try {
+        console.log(`🤖 Invoking ChatGPT for LINE prompt (len=${queryText.length})`);
+        const gptResponse = await askChatGPT(queryText, [], getTaipeiYear());
+        return reply(gptResponse.reply);
+      } catch (gptErr: any) {
+        console.error('❌ LINE ChatGPT invocation failed:', gptErr.message);
+        return reply(`⚠️ ChatGPT 模組暫時無法回應，請確認設定：${gptErr.message}`);
+      }
+    }
+  }
 
   async function handleLineEvent(event: WebhookEvent) {
     if (!lineClient) return;
@@ -955,23 +1299,32 @@ async function startServer() {
       logToDebugFile('Ignored LINE webhook verification dummy event.');
       return;
     }
-    logToDebugFile(`handleLineEvent called for event type: ${event.type} | source: ${JSON.stringify(event.source)}`);
-    console.log(`🔍 Processing event type: ${event.type}`);
+    logToDebugFile(
+      `handleLineEvent: type=${event.type} | source=${event.source?.type}:${maskId(
+        (event.source as any)?.groupId || (event.source as any)?.roomId || (event.source as any)?.userId
+      )}`
+    );
 
-    // 加入群組時回傳 ID
+    // 加入群組時回傳 ID（尚未設定 LINE_GROUP_ID 或剛好是目標群組時才回覆）
     if (event.type === 'join') {
-      const source = event.source;
-      const id = source.type === 'group' ? source.groupId : 'unknown';
+      const source = event.source as any;
+      const id = source.type === 'group' ? source.groupId : source.type === 'room' ? source.roomId : 'unknown';
+      const allowedGroupId = (process.env.LINE_GROUP_ID || '').trim();
+      if (allowedGroupId && id !== allowedGroupId) {
+        logToDebugFile(`Ignored join from unauthorized group (${maskId(id)})`);
+        return;
+      }
       console.log(`👋 Joined a ${source.type}, ID: ${id}`);
-      return lineClient.replyMessage(event.replyToken, {
-        type: 'text',
-        text: `機器人已就位！\n目前的群組/聊天 ID 是：\n${id}\n\n請將此 ID 設定至環境變數 LINE_GROUP_ID 以啟用推播功能。`,
-      });
+      return replyLineText(
+        event.replyToken,
+        `機器人已就位！\n目前的群組/聊天 ID 是：\n${id}\n\n請將此 ID 設定至環境變數 LINE_GROUP_ID 以啟用推播功能。`
+      );
     }
 
     if (event.type === 'message' && event.message.type === 'location') {
+      if (!isAuthorizedLineSource(event.source)) return;
       const locationMessage = event.message as any;
-      console.log(`📍 Received location message: ${locationMessage.latitude}, ${locationMessage.longitude}`);
+      console.log(`📍 Received location message`);
 
       const weather = await getTodayWeather(
         locationMessage.latitude,
@@ -985,294 +1338,61 @@ async function startServer() {
       let msg = `📍 您所在的位置 (${displayPlace})\n⛅ 目前氣象狀況：\n${weather || '暫時無法取得天氣資訊'}`;
       if (holiday) msg += `\n\n🏮 今日節慶：${holiday}`;
 
-      return lineClient.replyMessage(event.replyToken, { type: 'text', text: msg });
+      return replyLineText(event.replyToken, msg);
     }
 
     if (event.type === 'message' && event.message.type === 'text') {
-      const text = event.message.text.trim();
-      console.log(`💬 Received message: "${text}" from ${event.source.type}`);
-
-      // 指令 1: 取得 ID
-      if (text.toLowerCase() === 'id' || text === '群組id' || text === '我的id') {
-        const id = (event.source as any).groupId || (event.source as any).userId;
-        return lineClient.replyMessage(event.replyToken, { type: 'text', text: `您的 ID 是：\n${id}` });
-      }
-
-      // 指令 4: 重要行程
-      if (text === '重要行程' || text === '重要' || text === '重要事項') {
-        try {
-          const database = getDb();
-          if (!database) {
-            return lineClient.replyMessage(event.replyToken, {
-              type: 'text',
-              text: '抱歉，資料庫連線中，請稍後再試。',
-            });
-          }
-
-          const nowStr = formatTaipeiDate();
-          const snapshot = await database.collection('events').get();
-          const allEvents = snapshot.docs.map((doc) => doc.data());
-
-          const filtered = allEvents
-            .filter((e: any) => {
-              if (!e.is_important) return false;
-              const end = normalizeEventDate(e.end_date || e.start_date || '');
-              return typeof end === 'string' && end >= nowStr;
-            })
-            .sort((a: any, b: any) =>
-              String(normalizeEventDate(a.start_date) || '').localeCompare(
-                String(normalizeEventDate(b.start_date) || '')
-              )
-            );
-
-          if (filtered.length === 0) {
-            return lineClient.replyMessage(event.replyToken, {
-              type: 'text',
-              text: '🔔 目前沒有標記為重要的未來行程喔！',
-            });
-          }
-
-          let msg = '🌟 置頂重要行程公告：\n\n';
-          filtered.forEach((e: any, index: number) => {
-            const startDate = String(e.start_date || '');
-            msg += `${index + 1}. [${startDate.slice(5)}] ${e.title}\n`;
-            if (e.member_name) msg += `   👤 負責：${e.member_name}\n`;
-            if (e.description) msg += `   📝 備註：${e.description}\n`;
-            msg += '\n';
-          });
-
-          return lineClient.replyMessage(event.replyToken, { type: 'text', text: msg.trim() });
-        } catch (dbErr) {
-          console.error('❌ Database query failed in LINE event:', dbErr);
-          return lineClient.replyMessage(event.replyToken, { type: 'text', text: '讀取重要行程時發生錯誤。' });
-        }
-      }
-
-      // 指令 2: 行程查詢系列（固定指令 + [人名]行程，避免誤攔截 AI 自然語言問句）
-      const fixedScheduleCommands = ['今天行程', '今日行程', '當日行程', '明天行程', '明日行程', '近期行程', '本週行程'];
-      const memberScheduleQuery = extractMemberScheduleQuery(text);
-      if (fixedScheduleCommands.includes(text) || memberScheduleQuery !== null) {
-        try {
-          const database = getDb();
-          if (!database) {
-            return lineClient.replyMessage(event.replyToken, {
-              type: 'text',
-              text: '抱歉，資料庫連線中，請稍後再試。',
-            });
-          }
-
-          const nowStr = formatTaipeiDate();
-          let startDateStr = nowStr;
-          let isRange = false;
-          let rangeDays = 1;
-          const filterMember = memberScheduleQuery || '';
-
-          if (text.includes('明天') || text.includes('明日')) {
-            startDateStr = addDaysToDateStr(nowStr, 1);
-          } else if (text.includes('近期') || text.includes('本週')) {
-            isRange = true;
-            rangeDays = 7;
-          } else if (filterMember) {
-            isRange = true;
-            rangeDays = 7;
-          }
-
-          const endDateStr = addDaysToDateStr(startDateStr, rangeDays - 1);
-
-          const snapshot = await database.collection('events').get();
-          const allEvents = snapshot.docs.map((doc) => doc.data());
-
-          const importantEvents = allEvents
-            .filter((e: any) => {
-              if (!e.is_important) return false;
-              const end = normalizeEventDate(e.end_date || e.start_date || '');
-              return typeof end === 'string' && end >= nowStr;
-            })
-            .sort((a: any, b: any) =>
-              String(normalizeEventDate(a.start_date) || '').localeCompare(
-                String(normalizeEventDate(b.start_date) || '')
-              )
-            );
-
-          const filtered = allEvents
-            .filter((e: any) => {
-              const evStart = String(normalizeEventDate(e.start_date) || '');
-              const evEnd = String(normalizeEventDate(e.end_date || e.start_date) || evStart);
-              if (!evStart) return false;
-
-              const dateMatch = isRange
-                ? evStart <= endDateStr && evEnd >= startDateStr
-                : evStart <= startDateStr && evEnd >= startDateStr;
-
-              const memberMatch = filterMember
-                ? String(e.member_name || '').includes(filterMember) ||
-                  String(e.companions || '').includes(filterMember)
-                : true;
-              return dateMatch && memberMatch;
-            })
-            .sort(
-              (a: any, b: any) =>
-                String(a.start_date || '').localeCompare(String(b.start_date || '')) ||
-                String(a.time || '').localeCompare(String(b.time || ''))
-            );
-
-          if (filtered.length === 0 && importantEvents.length === 0) {
-            let emptyMsg = `📅 ${isRange ? `${startDateStr} ~ ${endDateStr}` : startDateStr}\n`;
-            emptyMsg += filterMember ? `未來 7 天找不到 ${filterMember} 的行程喔！` : '沒有排定的行程喔！✨';
-            return lineClient.replyMessage(event.replyToken, { type: 'text', text: emptyMsg });
-          }
-
-          let msg = '';
-
-          if (!isRange && startDateStr === nowStr) {
-            const holiday = await getTodayHoliday(getTaipeiYear(), nowStr);
-            if (holiday) {
-              msg += `🎉 【特別節日告知】\n今天是「${holiday}」！祝大家節日快樂！\n────────────────\n`;
-            }
-          }
-
-          if (importantEvents.length > 0 && !filterMember) {
-            msg += '🌟 【置頂重要公告】\n';
-            importantEvents.forEach((e: any) => {
-              msg += `📍 [${String(e.start_date || '').slice(5)}] ${e.title}${e.time ? ' (' + e.time + ')' : ''}\n`;
-            });
-            msg += '──────────────\n';
-          }
-
-          const summaryLabel = filterMember
-            ? `未來 7 天行程摘要 (${filterMember})`
-            : isRange
-              ? '近期 7 天行程摘要'
-              : text.includes('明天') || text.includes('明日')
-                ? '明天行程摘要'
-                : '今日行程摘要';
-          msg += `📅 ${summaryLabel}：\n\n`;
-
-          if (filtered.length > 0) {
-            filtered.forEach((e: any, index: number) => {
-              msg += `${index + 1}. ${isRange ? '[' + String(e.start_date || '').slice(5) + '] ' : ''}[${e.member_name}] ${e.title}`;
-              if (e.time) msg += ` (${e.time})`;
-              msg += '\n';
-            });
-          } else {
-            msg += '(此時段暫無一般行程)\n';
-          }
-
-          return lineClient.replyMessage(event.replyToken, { type: 'text', text: msg.trim() });
-        } catch (dbErr) {
-          console.error('❌ Database query failed in LINE event:', dbErr);
-          return lineClient.replyMessage(event.replyToken, {
-            type: 'text',
-            text: '讀取行程時發生錯誤，請聯絡管理員。',
-          });
-        }
-      }
-
-      // 指令 3: 天氣狀況
-      if (text === '天氣' || text === '現在天氣' || text === '今日天氣') {
-        const weather = await getTodayWeather();
-        const holiday = await getTodayHoliday(getTaipeiYear(), formatTaipeiDate());
-        let msg = `⛅ 目前氣象狀況：\n${weather || '暫時無法取得天氣資訊'}`;
-        if (holiday) msg += `\n\n🏮 今日節慶：${holiday}`;
-        return lineClient.replyMessage(event.replyToken, { type: 'text', text: msg });
-      }
-
-      // 指令 5: 指令說明
-      if (text === '幫助' || text === '說明' || text === 'help') {
-        return lineClient.replyMessage(event.replyToken, {
-          type: 'text',
-          text:
-            '🤖 機器人指令說明：\n\n' +
-            '1. 「今天行程」：看今天的排程\n' +
-            '2. 「明天行程」：看明天的排程\n' +
-            '3. 「近期行程」：看未來一週的排程\n' +
-            '4. 「[人名]行程」：看特定人的行程 (如: 喬裕行程)\n' +
-            '5. 「重要行程」：查看所有標記為重要的活動\n' +
-            '6. 「天氣」：看目前天氣與節慶\n' +
-            '7. 「id」：取得對話 ID\n' +
-            '8. 「智慧助理」：輸入「AI 幫我查下週誰排休」或點擊私聊進行 AI 智慧排程與對話\n' +
-            '9. 「幫助」：顯示此說明',
-        });
-      }
-
-      // --- ChatGPT 智慧對話＆排程功能 ---
-      const lowercaseText = text.toLowerCase();
-      const isGroup = event.source.type === 'group';
-      let shouldTriggerChatGPT = false;
-      let queryText = text;
-
-      for (const t of AI_TRIGGERS) {
-        if (lowercaseText.startsWith(t)) {
-          shouldTriggerChatGPT = true;
-          queryText = text.substring(t.length).trim();
-          break;
-        }
-      }
-
-      if (!isGroup) {
-        shouldTriggerChatGPT = true;
-      }
-
-      if (shouldTriggerChatGPT && queryText.length > 0) {
-        try {
-          console.log(`🤖 Invoking ChatGPT for LINE prompt: "${queryText}"`);
-          const gptResponse = await askChatGPT(queryText, [], getTaipeiYear());
-          return lineClient.replyMessage(event.replyToken, {
-            type: 'text',
-            text: gptResponse.reply,
-          });
-        } catch (gptErr: any) {
-          console.error('❌ LINE ChatGPT invocation failed:', gptErr.message);
-          return lineClient.replyMessage(event.replyToken, {
-            type: 'text',
-            text: `⚠️ ChatGPT 模組暫時無法回應，請確認設定：${gptErr.message}`,
-          });
-        }
-      }
+      return handleLineTextCommand(event.replyToken, event.source, event.message.text);
     }
 
     if (event.type === 'message' && event.message.type === 'audio') {
+      if (!isAuthorizedLineSource(event.source)) {
+        logToDebugFile('Blocked unauthorized LINE audio message.');
+        return;
+      }
       try {
         logToDebugFile(`🎤 Received audio message with ID: ${event.message.id}`);
-        console.log('🎤 Received audio message.');
         const stream = (await lineClient.getMessageContent(event.message.id)) as NodeJS.ReadableStream;
         const buffer = await new Promise<Buffer>((resolve, reject) => {
           const chunks: Buffer[] = [];
-          stream.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+          let totalBytes = 0;
+          let aborted = false;
+          stream.on('data', (chunk: Buffer) => {
+            if (aborted) return;
+            const buf = Buffer.from(chunk);
+            totalBytes += buf.length;
+            if (totalBytes > MAX_AUDIO_BYTES) {
+              aborted = true;
+              (stream as any).destroy?.();
+              reject(new Error('語音檔案過大（上限 20MB），請改傳較短的語音。'));
+              return;
+            }
+            chunks.push(buf);
+          });
           stream.on('error', (err: Error) => {
+            if (aborted) return;
             logToDebugFile(`Stream error on getMessageContent: ${err.message}`);
             reject(err);
           });
-          stream.on('end', () => resolve(Buffer.concat(chunks)));
+          stream.on('end', () => {
+            if (!aborted) resolve(Buffer.concat(chunks));
+          });
         });
 
         logToDebugFile(`Audio buffer retrieved, size: ${buffer.length} bytes`);
         const text = await transcribeAudio(buffer);
-        logToDebugFile(`Transcribed text: "${text}"`);
-        console.log(`🎤 Transcribed audio text: "${text}"`);
+        logToDebugFile(`Transcribed text length: ${text?.length ?? 0}`);
 
         if (text && text.trim().length > 0) {
-          const gptResponse = await askChatGPT(text, [], getTaipeiYear());
-          logToDebugFile(`GPT Response: "${gptResponse.reply}"`);
-          const prefix = `【語音】：${text}\n─────────\n`;
-          return lineClient.replyMessage(event.replyToken, {
-            type: 'text',
-            text: prefix + gptResponse.reply,
-          });
+          return handleLineTextCommand(event.replyToken, event.source, text, `【語音】：${text}\n─────────\n`);
         } else {
           logToDebugFile('Warning: Transcribed text is empty');
-          return lineClient.replyMessage(event.replyToken, {
-            type: 'text',
-            text: '⚠️ 無法從語音中辨識到文字內容。',
-          });
+          return replyLineText(event.replyToken, '⚠️ 無法從語音中辨識到文字內容。');
         }
       } catch (err: any) {
-        logToDebugFile(`❌ LINE Audio processing failed: ${err.message} -- ${err.stack}`);
+        logToDebugFile(`❌ LINE Audio processing failed: ${err.message}`);
         console.error('❌ LINE Audio processing failed:', err.message);
-        return lineClient.replyMessage(event.replyToken, {
-          type: 'text',
-          text: `⚠️ 處理語音時發生錯誤：${err.message}`,
-        });
+        return replyLineText(event.replyToken, `⚠️ 處理語音時發生錯誤：${err.message}`);
       }
     }
   }

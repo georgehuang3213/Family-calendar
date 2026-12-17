@@ -32,7 +32,8 @@ firebase deploy --only firestore:rules
 | `OPENAI_API_KEY` | ChatGPT 對話 / 排程 / 語音辨識。 | 選填 |
 | `LINE_CHANNEL_ACCESS_TOKEN` | LINE Messaging API 推播用。 | 選填 |
 | `LINE_CHANNEL_SECRET` | LINE webhook 簽章驗證(32 碼)。 | 選填 |
-| `LINE_GROUP_ID` | 要推播的 LINE 群組 ID(以 C/U/R 開頭)。 | 選填 |
+| `LINE_GROUP_ID` | 要推播的 LINE 群組 ID(以 C/U/R 開頭),同時作為群組 Webhook 授權檢查。 | 選填 |
+| `LINE_ALLOWED_USER_IDS` | 允許 1 對 1 私訊機器人的家人 LINE `userId` 清單(逗號分隔)。未設定時僅限指定群組互動,私訊僅支援輸入 `id` 查詢自己的 ID。 | 選填 |
 
 ### 3. 第一次進入
 打開網頁會看到登入畫面,輸入你設定的 `FAMILY_ACCESS_KEY` 即可。通行碼會記在該裝置的瀏覽器中,下次自動帶入。
@@ -54,4 +55,4 @@ npm run dev
 
 ## 部署
 
-部署於 Vercel(見 [vercel.json](vercel.json))。每日早上 07:00(台北時間)會自動推播當日行程到 LINE 群組。
+部署於 Vercel(見 [vercel.json](vercel.json)),定時排程(每日 07:00 推播與每小時重要行程提醒)由外部排程服務(如 cron-job.org)帶上 `Authorization: Bearer <CRON_SECRET>` 呼叫 `/api/cron/daily-push` 與 `/api/cron/hourly-reminder`(亦可於 GitHub Actions 手動測試)。

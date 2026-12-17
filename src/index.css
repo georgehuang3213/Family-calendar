@@ -8,6 +8,10 @@ html {
   -webkit-tap-highlight-color: transparent;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+
 @media (min-width: 768px) {
   html {
     font-size: 18px;

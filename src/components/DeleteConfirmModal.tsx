@@ -5,20 +5,31 @@ import { cn } from '../utils/calendar';
 interface DeleteConfirmModalProps {
   isOpen: boolean;
   isElderlyMode: boolean;
+  isDeleting?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-export function DeleteConfirmModal({ isOpen, isElderlyMode, onCancel, onConfirm }: DeleteConfirmModalProps) {
+export function DeleteConfirmModal({
+  isOpen,
+  isElderlyMode,
+  isDeleting = false,
+  onCancel,
+  onConfirm,
+}: DeleteConfirmModalProps) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-md z-[60] flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 bg-stone-900/60 backdrop-blur-md z-[60] flex items-center justify-center p-4"
+      onClick={onCancel}
+    >
       <div
         className={cn(
           'bg-white dark:bg-stone-900 rounded-2xl shadow-2xl w-full overflow-hidden animate-in zoom-in duration-200 border border-stone-100 dark:border-stone-800',
           isElderlyMode ? 'max-w-md' : 'max-w-[280px]'
         )}
+        onClick={(e) => e.stopPropagation()}
       >
         <div className={cn('text-center', isElderlyMode ? 'p-8' : 'p-5')}>
           <div
@@ -38,8 +49,9 @@ export function DeleteConfirmModal({ isOpen, isElderlyMode, onCancel, onConfirm 
           <div className="flex gap-2">
             <button
               onClick={onCancel}
+              disabled={isDeleting}
               className={cn(
-                'flex-1 bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 rounded-xl font-black uppercase tracking-widest hover:bg-stone-200 dark:hover:bg-stone-700 transition-all',
+                'flex-1 bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 rounded-xl font-black uppercase tracking-widest hover:bg-stone-200 dark:hover:bg-stone-700 transition-all disabled:opacity-50',
                 isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-3 py-2 text-[11px]'
               )}
             >
@@ -47,12 +59,13 @@ export function DeleteConfirmModal({ isOpen, isElderlyMode, onCancel, onConfirm 
             </button>
             <button
               onClick={onConfirm}
+              disabled={isDeleting}
               className={cn(
-                'flex-1 bg-rose-600 text-white rounded-xl font-black uppercase tracking-widest hover:bg-rose-700 transition-all shadow-lg shadow-rose-200 dark:shadow-none',
+                'flex-1 bg-rose-600 text-white rounded-xl font-black uppercase tracking-widest hover:bg-rose-700 transition-all shadow-lg shadow-rose-200 dark:shadow-none disabled:opacity-50',
                 isElderlyMode ? 'px-6 py-4 text-2xl' : 'px-3 py-2 text-[11px]'
               )}
             >
-              刪除
+              {isDeleting ? '刪除中...' : '刪除'}
             </button>
           </div>
         </div>
