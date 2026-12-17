@@ -6,6 +6,8 @@ interface ManagePresetsModalProps {
   isOpen: boolean;
   presets: QuickAddPreset[];
   isSaving: boolean;
+  modalTitle?: string;
+  inputPlaceholder?: string;
   onSave: (draftPresets: QuickAddPreset[]) => void;
   onNotifyError: (message: string) => void;
   onClose: () => void;
@@ -15,6 +17,8 @@ export function ManagePresetsModal({
   isOpen,
   presets,
   isSaving,
+  modalTitle = '管理一鍵新增選項',
+  inputPlaceholder = '例如：加班',
   onSave,
   onNotifyError,
   onClose,
@@ -59,7 +63,7 @@ export function ManagePresetsModal({
           <div className="flex items-center gap-2">
             <Settings size={18} className="text-orange-600" />
             <h3 className="text-sm font-black text-stone-900 dark:text-stone-100 uppercase tracking-widest">
-              管理一鍵新增選項
+              {modalTitle}
             </h3>
           </div>
           <button onClick={onClose} className="text-stone-400 hover:text-stone-600 dark:hover:text-stone-300">
@@ -99,7 +103,7 @@ export function ManagePresetsModal({
                   handleAdd();
                 }
               }}
-              placeholder="例如：加班"
+              placeholder={inputPlaceholder}
               maxLength={20}
               className="flex-1 bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 rounded-xl px-3.5 py-2.5 text-sm font-medium text-stone-900 dark:text-stone-100 outline-none focus:ring-2 focus:ring-orange-500"
             />

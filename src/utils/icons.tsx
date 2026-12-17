@@ -16,6 +16,7 @@ import {
   Star,
   Plane,
   Music,
+  PawPrint,
 } from 'lucide-react';
 
 export const WEATHER_ICONS: Record<number, React.ReactNode> = {
@@ -54,5 +55,6 @@ export function getEventIcon(title: string | undefined | null, size: number = 10
   if (t.includes('玩') || t.includes('遊')) return <Star size={size} />;
   if (t.includes('飛') || t.includes('旅')) return <Plane size={size} />;
   if (t.includes('唱') || t.includes('音')) return <Music size={size} />;
+  if (t.includes('餵') || t.includes('寵')) return <PawPrint size={size} />;
   return null;
 }

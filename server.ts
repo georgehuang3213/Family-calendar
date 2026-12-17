@@ -7,7 +7,7 @@ import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 import { middleware, Client, WebhookEvent } from '@line/bot-sdk';
 import { FieldValue } from 'firebase-admin/firestore';
-import { FAMILY_MEMBERS, MEMBER_COLORS, DEFAULT_QUICK_ADD_PRESETS } from './shared/constants.js';
+import { FAMILY_MEMBERS, MEMBER_COLORS, DEFAULT_QUICK_ADD_PRESETS, DEFAULT_PET_PRESETS } from './shared/constants.js';
 import { getDb, getEventsRev, bumpEventsRev } from './lib/firebaseAdmin.js';
 import {
   formatTaipeiDate,
@@ -724,6 +724,41 @@ async function startServer() {
       res.json({ success: true });
     } catch (error: any) {
       console.error('❌ POST /api/config/quick-add-presets Error:', error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // API: Get「寵物餵食」寵物清單
+  app.get('/api/config/pet-presets', async (_req, res) => {
+    try {
+      const database = getDb();
+      if (!database) throw new Error('DB not initialized');
+      const doc = await database.collection('system_config').doc('pet_presets').get();
+      const saved = doc.exists ? doc.data()?.presets : null;
+      const presets = Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_PET_PRESETS;
+      res.json({ presets });
+    } catch (error: any) {
+      console.error('❌ GET /api/config/pet-presets Error:', error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // API: Save「寵物餵食」寵物清單
+  app.post('/api/config/pet-presets', async (req, res) => {
+    try {
+      const validationError = validateQuickAddPresets(req.body?.presets);
+      if (validationError) return res.status(400).json({ error: validationError });
+
+      const database = getDb();
+      if (!database) throw new Error('DB not initialized');
+      const cleanPresets = req.body.presets.map((p: any) => ({
+        id: p.id.trim(),
+        title: p.title.trim(),
+      }));
+      await database.collection('system_config').doc('pet_presets').set({ presets: cleanPresets }, { merge: true });
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error('❌ POST /api/config/pet-presets Error:', error);
       res.status(500).json({ error: error.message });
     }
   });

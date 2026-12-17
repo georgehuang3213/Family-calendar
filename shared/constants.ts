@@ -33,5 +33,9 @@ export const LEAVE_TITLES = ['請假', '排休', '特休', '補休', '公休'] a
 export const DEFAULT_QUICK_ADD_PRESETS = [
   { id: 'leave', title: '排休' },
   { id: 'work', title: '上班' },
-  { id: 'pet-feeding', title: '寵物餵食' },
+];
+
+export const DEFAULT_PET_PRESETS = [
+  { id: 'pet-1', title: '狗狗' },
+  { id: 'pet-2', title: '貓咪' },
 ];

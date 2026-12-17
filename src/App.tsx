@@ -42,12 +42,14 @@ import {
   Megaphone,
   Settings,
   Sparkles,
+  PawPrint,
 } from 'lucide-react';
 import {
   FAMILY_MEMBERS,
   MEMBER_COLORS,
   LEAVE_TITLES,
   DEFAULT_QUICK_ADD_PRESETS,
+  DEFAULT_PET_PRESETS,
 } from '../shared/constants';
 import type {
   CalendarEvent,
@@ -115,6 +117,12 @@ export default function App() {
   const [isManagePresetsOpen, setIsManagePresetsOpen] = useState(false);
   const [isSavingPresets, setIsSavingPresets] = useState(false);
 
+  // 「寵物餵食」快速項目
+  const [petPresets, setPetPresets] = useState<QuickAddPreset[]>(DEFAULT_PET_PRESETS);
+  const [activePetId, setActivePetId] = useState<string | null>(null);
+  const [isManagePetsOpen, setIsManagePetsOpen] = useState(false);
+  const [isSavingPets, setIsSavingPets] = useState(false);
+
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
   const [webhookLogs, setWebhookLogs] = useState<string>('載入中...');
@@ -124,7 +132,7 @@ export default function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [isDayModalOpen, setIsDayModalOpen] = useState(false);
   const [isQuickSelectOpen, setIsQuickSelectOpen] = useState(false);
-  const [quickSelectPresetId, setQuickSelectPresetId] = useState<string | null>(null);
+  const [quickSelectPresetObj, setQuickSelectPresetObj] = useState<QuickAddPreset | null>(null);
   const pendingQuickAdds = useRef<Set<string>>(new Set());
   const pendingUndosRef = useRef<Set<string>>(new Set());
   const inFlightMutationsRef = useRef<number>(0);
@@ -184,6 +192,8 @@ export default function App() {
         setEditingEventId(null);
       } else if (isManagePresetsOpen) {
         setIsManagePresetsOpen(false);
+      } else if (isManagePetsOpen) {
+        setIsManagePetsOpen(false);
       } else if (isQuickSelectOpen) {
         setIsQuickSelectOpen(false);
       } else if (isDayModalOpen) {
@@ -194,7 +204,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDeleteModalOpen, isModalOpen, isManagePresetsOpen, isQuickSelectOpen, isDayModalOpen, isChatOpen]);
+  }, [isDeleteModalOpen, isModalOpen, isManagePresetsOpen, isManagePetsOpen, isQuickSelectOpen, isDayModalOpen, isChatOpen]);
 
   useEffect(() => {
     eventsLengthRef.current = events.length;
@@ -522,6 +532,13 @@ export default function App() {
         if (Array.isArray(data.presets) && data.presets.length > 0) setQuickAddPresets(data.presets);
       })
       .catch((e) => console.error('載入一鍵新增選項失敗:', e));
+
+    apiFetch('/api/config/pet-presets')
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data.presets) && data.presets.length > 0) setPetPresets(data.presets);
+      })
+      .catch((e) => console.error('載入寵物選項失敗:', e));
 
     const processDatabaseEvents = (dbEvents: CalendarEvent[]) => {
       return dbEvents.map((event: CalendarEvent) => ({
@@ -860,6 +877,34 @@ export default function App() {
       showToast(`儲存失敗: ${err.message}`, 'error');
     } finally {
       setIsSavingPresets(false);
+    }
+  };
+
+  const savePetPresets = async (draftPresets: QuickAddPreset[]) => {
+    if (draftPresets.length === 0) {
+      showToast('至少要保留一個寵物選項', 'error');
+      return;
+    }
+    setIsSavingPets(true);
+    try {
+      const res = await apiFetch('/api/config/pet-presets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ presets: draftPresets }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || `儲存失敗 (${res.status})`);
+      setPetPresets(draftPresets);
+      if (activePetId && !draftPresets.some((p) => p.id === activePetId)) {
+        setActivePetId(null);
+      }
+      showToast('已儲存寵物選項');
+      setIsManagePetsOpen(false);
+    } catch (err: any) {
+      console.error('Save Pet Presets Error:', err);
+      showToast(`儲存失敗: ${err.message}`, 'error');
+    } finally {
+      setIsSavingPets(false);
     }
   };
 
@@ -1741,7 +1786,11 @@ export default function App() {
               <div className="relative flex-shrink-0">
                 <select
                   value={activeQuickAddId || 'none'}
-                  onChange={(e) => setActiveQuickAddId(e.target.value === 'none' ? null : e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value === 'none' ? null : e.target.value;
+                    setActiveQuickAddId(val);
+                    if (val) setActivePetId(null);
+                  }}
                   className={cn(
                     'appearance-none pl-3.5 pr-8 py-1.5 rounded-full text-xs font-extrabold transition-all border outline-none cursor-pointer shadow-sm',
                     activeQuickAddId
@@ -1783,6 +1832,58 @@ export default function App() {
               >
                 <Settings size={13} />
                 <span>管理項目</span>
+              </button>
+
+              {/* 寵物餵食快速下拉選單 */}
+              <div className="relative flex-shrink-0">
+                <select
+                  value={activePetId || 'none'}
+                  onChange={(e) => {
+                    const val = e.target.value === 'none' ? null : e.target.value;
+                    setActivePetId(val);
+                    if (val) setActiveQuickAddId(null);
+                  }}
+                  className={cn(
+                    'appearance-none pl-3.5 pr-8 py-1.5 rounded-full text-xs font-extrabold transition-all border outline-none cursor-pointer shadow-sm',
+                    activePetId
+                      ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                      : 'bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700'
+                  )}
+                >
+                  <option value="none">🐾 寵物餵食</option>
+                  {petPresets.map((pet) => (
+                    <option key={pet.id} value={pet.id}>
+                      🐾 點日期加：餵食 {pet.title}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  size={13}
+                  className={cn(
+                    'absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none',
+                    activePetId ? 'text-emerald-700 dark:text-emerald-300' : 'text-stone-500 dark:text-stone-400'
+                  )}
+                />
+              </div>
+
+              {activePetId && (
+                <button
+                  type="button"
+                  onClick={() => setActivePetId(null)}
+                  className="flex-shrink-0 px-2.5 py-1.5 rounded-full text-xs font-extrabold bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 hover:bg-rose-100 transition-colors"
+                  title="結束寵物餵食模式"
+                >
+                  ✕ 結束餵食
+                </button>
+              )}
+
+              <button
+                onClick={() => setIsManagePetsOpen(true)}
+                className="flex-shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-stone-200 dark:border-stone-700 hover:bg-stone-50 dark:hover:bg-stone-800 shadow-sm"
+                title="管理寵物選項"
+              >
+                <PawPrint size={13} />
+                <span>管理寵物</span>
               </button>
             </div>
 
@@ -1914,13 +2015,20 @@ export default function App() {
                         onClick={() => {
                           setSelectedDay(day);
                           const activePreset = activeQuickAddId
-                            ? quickAddPresets.find((p) => p.id === activeQuickAddId)
+                            ? quickAddPresets.find((p) => p.id === activeQuickAddId) ?? null
                             : null;
-                          if (activePreset) {
+                          const activePet = activePetId
+                            ? petPresets.find((p) => p.id === activePetId) ?? null
+                            : null;
+                          const targetPreset: QuickAddPreset | null =
+                            activePreset ??
+                            (activePet ? { id: `pet-${activePet.id}`, title: `餵食 ${activePet.title}` } : null);
+
+                          if (targetPreset) {
                             if (filterMember !== '全部') {
-                              handleQuickAdd(filterMember, activePreset, day);
+                              handleQuickAdd(filterMember, targetPreset, day);
                             } else {
-                              setQuickSelectPresetId(activePreset.id);
+                              setQuickSelectPresetObj(targetPreset);
                               setIsQuickSelectOpen(true);
                             }
                           } else {
@@ -2529,7 +2637,7 @@ export default function App() {
       )}
 
       <QuickSelectModal
-        preset={isQuickSelectOpen ? quickAddPresets.find((p) => p.id === quickSelectPresetId) ?? null : null}
+        preset={isQuickSelectOpen ? quickSelectPresetObj : null}
         selectedDay={selectedDay}
         onSelectMember={(member, preset) => {
           handleQuickAdd(member, preset, selectedDay);
@@ -2545,6 +2653,17 @@ export default function App() {
         onSave={savePresets}
         onNotifyError={(msg) => showToast(msg, 'error')}
         onClose={() => setIsManagePresetsOpen(false)}
+      />
+
+      <ManagePresetsModal
+        isOpen={isManagePetsOpen}
+        presets={petPresets}
+        isSaving={isSavingPets}
+        modalTitle="管理寵物選項"
+        inputPlaceholder="例如：球球、咪咪"
+        onSave={savePetPresets}
+        onNotifyError={(msg) => showToast(msg, 'error')}
+        onClose={() => setIsManagePetsOpen(false)}
       />
 
       <DeleteConfirmModal
