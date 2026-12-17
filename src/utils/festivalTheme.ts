@@ -52,7 +52,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #1E1B2E 0%, #1C1917 48%, #271A14 100%)',
     particleColors: ['#F59E0B', '#FBBF24', '#EC4899', '#A855F7'],
     motionMode: 'float',
-    bpm: 78,
+    bpm: 104,
     // Auld Lang Syne lyrical jazz-piano in F major (Fmaj9 - Dm7 - Gm7 - C13)
     steps: [
       { midi: 60, beats: 1, chord: [48, 55, 60], vel: 0.72 },
@@ -99,7 +99,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #2A1215 0%, #1C1917 50%, #271E12 100%)',
     particleColors: ['#E11D48', '#F59E0B', '#FB7185', '#FBBF24'],
     motionMode: 'fall',
-    bpm: 84,
+    bpm: 112,
     // Graceful lyrical Chinese pentatonic (Jasmine/Spring breeze feel) with lush Cmaj9-Am7-Fmaj7-G6 arpeggios
     steps: [
       { midi: 76, beats: 1, chord: [48, 55, 60, 64, 67], pad: [60, 64], vel: 0.86 },
@@ -145,7 +145,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #231814 0%, #1C1917 50%, #261B12 100%)',
     particleColors: ['#F97316', '#FBBF24', '#FB7185', '#FDBA74'],
     motionMode: 'float',
-    bpm: 82,
+    bpm: 106,
     steps: [
       { midi: 76, beats: 1, chord: [41, 48, 53, 57, 64], pad: [53, 57], vel: 0.84 },
       { midi: 79, beats: 1, chord: [57, 60], vel: 0.88 },
@@ -181,7 +181,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #271520 0%, #1C1917 50%, #261622 100%)',
     particleColors: ['#F472B6', '#FB7185', '#FBCFE8', '#F9A8D4'],
     motionMode: 'fall',
-    bpm: 80,
+    bpm: 106,
     // Lyrical anime-piano style Fmaj7 - Em7 - Dm7 - Cmaj9
     steps: [
       { midi: 76, beats: 0.5, chord: [41, 48, 53, 57, 64], pad: [53, 57], vel: 0.8 },
@@ -217,7 +217,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #10212B 0%, #1C1917 50%, #102622 100%)',
     particleColors: ['#38BDF8', '#34D399', '#FBBF24', '#A78BFA'],
     motionMode: 'float',
-    bpm: 74,
+    bpm: 100,
     // Satie Gymnopedie No. 1 inspired soothing 3/4 cafe piano (Gmaj7 - Dmaj7)
     steps: [
       { chord: [43, 54, 59, 62], pad: [59, 62], beats: 1 },
@@ -255,7 +255,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #28131B 0%, #1C1917 50%, #261420 100%)',
     particleColors: ['#FB7185', '#F472B6', '#FDA4AF', '#FBBF24'],
     motionMode: 'float',
-    bpm: 74,
+    bpm: 98,
     // Brahms' Lullaby warm piano nocturne in C major
     steps: [
       { midi: 76, beats: 0.5, chord: [48, 55, 60, 64], vel: 0.76 },
@@ -301,7 +301,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #0F231C 0%, #1C1917 50%, #0E2320 100%)',
     particleColors: ['#10B981', '#34D399', '#14B8A6', '#6EE7B7'],
     motionMode: 'fall',
-    bpm: 82,
+    bpm: 108,
     steps: [
       { midi: 74, beats: 1, chord: [50, 57, 62, 66, 69], pad: [57, 62], vel: 0.82 },
       { midi: 76, beats: 0.5, vel: 0.78 },
@@ -340,7 +340,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #0D1E2E 0%, #1C1917 50%, #0E222B 100%)',
     particleColors: ['#06B6D4', '#38BDF8', '#60A5FA', '#FBBF24'],
     motionMode: 'float',
-    bpm: 92,
+    bpm: 118,
     steps: [
       { midi: 72, beats: 0.5, chord: [48, 55, 60, 64, 67], pad: [60, 64], vel: 0.8 },
       { midi: 76, beats: 0.5, vel: 0.84 },
@@ -381,7 +381,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #151C2F 0%, #1C1917 50%, #211D15 100%)',
     particleColors: ['#F59E0B', '#3B82F6', '#FBBF24', '#60A5FA'],
     motionMode: 'float',
-    bpm: 78,
+    bpm: 104,
     // Pachelbel Canon flowing piano ballad in C major
     steps: [
       { midi: 76, beats: 2, chord: [48, 55, 60, 64, 67], pad: [60, 64], vel: 0.86 },
@@ -424,7 +424,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #121129 0%, #1C1917 50%, #1F1B12 100%)',
     particleColors: ['#FBBF24', '#FDE047', '#818CF8', '#A78BFA'],
     motionMode: 'float',
-    bpm: 72,
+    bpm: 96,
     // Serene moonlit piano nocturne
     steps: [
       { midi: 72, beats: 1.5, chord: [48, 55, 60, 64, 67], pad: [60, 67], vel: 0.8 },
@@ -466,7 +466,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #271610 0%, #1C1917 50%, #241911 100%)',
     particleColors: ['#EA580C', '#DC2626', '#D97706', '#F59E0B'],
     motionMode: 'fall',
-    bpm: 86,
+    bpm: 112,
     // Autumn Leaves inspired jazz-cafe chord progression (Am7 - D9 - Gmaj7 - Cmaj7)
     steps: [
       { midi: 76, beats: 1, chord: [45, 52, 57, 60], vel: 0.8 },
@@ -501,7 +501,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #221B11 0%, #1C1917 50%, #241910 100%)',
     particleColors: ['#D97706', '#F59E0B', '#FBBF24', '#B45309'],
     motionMode: 'fall',
-    bpm: 80,
+    bpm: 104,
     // Greensleeves lyrical 3/4 harp & piano arrangement
     steps: [
       { midi: 69, beats: 1, chord: [45, 52, 57, 60], vel: 0.78 },
@@ -557,7 +557,7 @@ const THEMES: Record<SceneType, FestivalTheme> = {
       'linear-gradient(165deg, #0D1F18 0%, #1C1917 50%, #261418 100%)',
     particleColors: ['#FFFFFF', '#E11D48', '#16A34A', '#FBBF24'],
     motionMode: 'fall',
-    bpm: 72,
+    bpm: 100,
     // Silent Night 3/4 cozy felt-piano ballad in C major (Cmaj9 - G7sus4 - Fmaj7)
     steps: [
       { midi: 79, beats: 1.5, chord: [48, 55, 60, 64, 67], pad: [60, 64], vel: 0.84 },

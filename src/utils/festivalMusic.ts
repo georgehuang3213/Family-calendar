@@ -34,7 +34,7 @@ function applySchroederReverb(dryL: Float32Array, dryR: Float32Array): { wetL: F
   const n = dryL.length;
   const combDelaysL = [1309, 1637, 1813, 1927]; // ~29.7ms, 37.1ms, 41.1ms, 43.7ms
   const combDelaysR = [1339, 1669, 1847, 1961]; // Stereo-spread prime offsets
-  const combFeedbacks = [0.76, 0.74, 0.72, 0.7];
+  const combFeedbacks = [0.68, 0.66, 0.64, 0.62];
   const damp = 0.42;
 
   const combOutL = new Float32Array(n);
@@ -117,9 +117,9 @@ function getOrCreateWavUrl(theme: FestivalTheme): string {
     ringBoost = 1.0
   ) => {
     const f0 = midiToFreq(midi);
-    const ringSec = Math.max(1.4, Math.min(3.2, (2.8 - (midi - 60) * 0.032) * ringBoost));
+    const ringSec = Math.max(1.0, Math.min(2.3, (2.1 - (midi - 60) * 0.028) * ringBoost));
     const ringSamples = Math.floor(ringSec * SAMPLE_RATE);
-    const attackSamples = Math.floor(0.014 * SAMPLE_RATE);
+    const attackSamples = Math.floor(0.008 * SAMPLE_RATE);
 
     const panL = Math.cos((pan + 0.5) * (Math.PI * 0.5)) * 0.85 + 0.15;
     const panR = Math.sin((pan + 0.5) * (Math.PI * 0.5)) * 0.85 + 0.15;
@@ -136,7 +136,7 @@ function getOrCreateWavUrl(theme: FestivalTheme): string {
     const pEnvs = new Float64Array(maxPartials);
     const pDecays = new Float64Array(maxPartials);
 
-    const brightness = Math.min(0.65, Math.max(0.22, gain * 1.9));
+    const brightness = Math.min(0.78, Math.max(0.3, gain * 2.3));
     for (let k = 0; k < maxPartials; k++) {
       const n = k + 1;
       const freq = n * f0 * Math.sqrt(1 + B * n * n);
@@ -299,9 +299,9 @@ function getOrCreateWavUrl(theme: FestivalTheme): string {
       const pan = -0.35 + ((k % 4) / 3) * 0.45;
       renderGrandPianoNote(samplePos, noteMidi, arpGain, pan, isDownbeat ? 1.25 : 0.9);
 
-      // Layer gentle Karplus-Strong harp pluck on downbeats and mid-bar accents
-      if (isDownbeat || k === 4) {
-        renderKarplusHarp(samplePos, noteMidi + 12, isDownbeat ? 0.055 : 0.036, pan * 0.8);
+      // Layer gentle Karplus-Strong harp pluck on every even 8th-note for a lively bounce
+      if (k % 2 === 0) {
+        renderKarplusHarp(samplePos, noteMidi + 12, isDownbeat ? 0.062 : 0.04, pan * 0.8);
       }
     }
   }
@@ -316,7 +316,7 @@ function getOrCreateWavUrl(theme: FestivalTheme): string {
 
     if (step.pad && step.pad.length > 0) {
       for (const padMidi of step.pad) {
-        renderWarmPad(startSample, durSamples, padMidi, 0.026);
+        renderWarmPad(startSample, durSamples, padMidi, 0.018);
       }
     }
 
@@ -336,8 +336,8 @@ function getOrCreateWavUrl(theme: FestivalTheme): string {
   const outR = new Float32Array(totalSamples);
   let peak = 0;
   for (let i = 0; i < totalSamples; i++) {
-    const l = dryL[i] * 0.76 + wetL[i] * 0.46;
-    const r = dryR[i] * 0.76 + wetR[i] * 0.46;
+    const l = dryL[i] * 0.82 + wetL[i] * 0.34;
+    const r = dryR[i] * 0.82 + wetR[i] * 0.34;
     outL[i] = l;
     outR[i] = r;
     const m = Math.max(Math.abs(l), Math.abs(r));
