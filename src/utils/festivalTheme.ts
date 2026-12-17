@@ -669,3 +669,23 @@ export function getFestivalThemeForDate(date: Date): FestivalTheme {
       return THEMES['october-autumn'];
   }
 }
+
+const SCENE_ACCENT_COLORS: Record<SceneType, string> = {
+  'new-year': '#B45309',
+  'lunar-new-year': '#DC2626',
+  'lantern-spring': '#EA580C',
+  'cherry-blossom': '#DB2777',
+  'april-spring': '#0284C7',
+  'mothers-day': '#E11D48',
+  'dragon-boat': '#059669',
+  'midsummer-ocean': '#0891B2',
+  'fathers-day': '#2563EB',
+  'mid-autumn': '#4F46E5',
+  'october-autumn': '#C2410C',
+  'november-harvest': '#B45309',
+  christmas: '#15803D',
+};
+
+export function getThemeAccentColor(theme: FestivalTheme): string {
+  return SCENE_ACCENT_COLORS[theme.id] || '#EA580C';
+}

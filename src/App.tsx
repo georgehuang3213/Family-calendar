@@ -83,9 +83,10 @@ import {
   getTaipeiTodayStr,
 } from './utils/calendar';
 import { WEATHER_ICONS, getEventIcon } from './utils/icons';
-import { getFestivalThemeForDate } from './utils/festivalTheme';
+import { getFestivalThemeForDate, getThemeAccentColor } from './utils/festivalTheme';
 import { festivalMusicPlayer } from './utils/festivalMusic';
-import { FestivalBackdrop } from './components/FestivalBackdrop';
+import { FestivalBackdrop, FestivalForegroundParticles } from './components/FestivalBackdrop';
+import { FestivalBanner } from './components/FestivalBanner';
 import { AuthGate } from './components/AuthGate';
 import { ChatDrawer } from './components/ChatDrawer';
 import { DebugPanel } from './components/DebugPanel';
@@ -1380,6 +1381,7 @@ export default function App() {
       )}
     >
       <FestivalBackdrop theme={festivalTheme} isDarkMode={isDarkMode} isElderlyMode={isElderlyMode} />
+      <FestivalForegroundParticles theme={festivalTheme} isElderlyMode={isElderlyMode} />
 
       {/* Header */}
       <header
@@ -2030,39 +2032,20 @@ export default function App() {
               />
             )}
 
-            {/* Festive Scene Banner */}
-            <div
-              style={{ background: festivalTheme.bannerGradient }}
-              className="mb-2.5 md:mb-4 rounded-2xl px-3.5 py-2.5 md:px-5 md:py-3 text-white shadow-md flex items-center justify-between gap-2.5 backdrop-blur-sm border border-white/15"
-            >
-              <div className="min-w-0 flex flex-col">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs md:text-sm font-black tracking-tight">{festivalTheme.badge}</span>
-                  <span className="hidden sm:inline text-[11px] font-bold text-white/80">
-                    · {festivalTheme.songTitle}
-                  </span>
-                </div>
-                <p className="text-[11px] md:text-xs font-medium text-white/85 truncate">{festivalTheme.subtitle}</p>
-              </div>
-              <button
-                type="button"
-                onClick={handleToggleMusic}
-                className={cn(
-                  'shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] md:text-xs font-black transition-all active:scale-95 border',
-                  isMusicPlaying
-                    ? 'bg-white text-stone-900 border-white shadow-sm'
-                    : 'bg-white/15 hover:bg-white/25 text-white border-white/25'
-                )}
-              >
-                {isMusicPlaying ? <Music size={13} className="animate-bounce text-emerald-600" /> : <Music size={13} />}
-                <span>{isMusicPlaying ? '播放中' : '播節慶曲'}</span>
-              </button>
-            </div>
+            {/* Festive Panoramic Postcard Banner */}
+            <FestivalBanner
+              theme={festivalTheme}
+              isMusicPlaying={isMusicPlaying}
+              onToggleMusic={handleToggleMusic}
+            />
 
             {/* Calendar Grid */}
             {viewMode === 'calendar' && (
-              <div className="bg-white/88 dark:bg-stone-900/88 backdrop-blur-md rounded-2xl shadow-sm border border-stone-200/80 dark:border-stone-800/80">
-                <div className="grid grid-cols-7 border-b border-stone-100 dark:border-stone-800 bg-stone-50/90 dark:bg-stone-800/90 backdrop-blur-md sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-[calc(4.5rem+env(safe-area-inset-top))] z-30 rounded-t-2xl">
+              <div className="bg-white/84 dark:bg-stone-900/86 backdrop-blur-md rounded-2xl shadow-md border border-white/70 dark:border-stone-800/80">
+                <div
+                  style={!isDarkMode ? { backgroundColor: `${getThemeAccentColor(festivalTheme)}0F` } : undefined}
+                  className="grid grid-cols-7 border-b border-stone-100/80 dark:border-stone-800 bg-stone-50/90 dark:bg-stone-800/90 backdrop-blur-md sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-[calc(4.5rem+env(safe-area-inset-top))] z-30 rounded-t-2xl"
+                >
                   {['日', '一', '二', '三', '四', '五', '六'].map((day, idx) => (
                     <div
                       key={day}
@@ -2180,10 +2163,11 @@ export default function App() {
                         <div className="md:hidden flex flex-col mb-1">
                           <div className="flex items-center justify-between px-0.5">
                             <span
+                              style={isToday ? { backgroundColor: getThemeAccentColor(festivalTheme) } : undefined}
                               className={cn(
                                 'w-6 h-6 flex items-center justify-center rounded-full text-xs font-black leading-none',
                                 isToday
-                                  ? 'bg-orange-600 text-white shadow-sm'
+                                  ? 'text-white shadow-sm'
                                   : isHoliday || isWeekend
                                     ? 'text-rose-600 dark:text-rose-400'
                                     : isCurrentMonth
@@ -2218,10 +2202,11 @@ export default function App() {
                         <div className="hidden md:flex items-center justify-between mb-2 gap-1">
                           <div className="flex items-center gap-1">
                             <span
+                              style={isToday ? { backgroundColor: getThemeAccentColor(festivalTheme) } : undefined}
                               className={cn(
                                 'w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold',
                                 isToday
-                                  ? 'bg-orange-600 text-white shadow-md'
+                                  ? 'text-white shadow-md'
                                   : isHoliday || isWeekend
                                     ? 'text-rose-600 dark:text-rose-400'
                                     : isCurrentMonth

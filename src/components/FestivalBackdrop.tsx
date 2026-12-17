@@ -252,6 +252,52 @@ function SceneIllustrations({ scene, isDarkMode }: { scene: SceneType; isDarkMod
   );
 }
 
+const FOREGROUND_SLOTS = [
+  { left: '2%', top: '18%', size: 14, duration: 15, delay: -3 },
+  { left: '7%', top: '64%', size: 12, duration: 19, delay: -11 },
+  { left: '92%', top: '22%', size: 15, duration: 16, delay: -6 },
+  { left: '95%', top: '68%', size: 13, duration: 20, delay: -13 },
+  { left: '15%', top: '8%', size: 11, duration: 17, delay: -8 },
+  { left: '84%', top: '12%', size: 12, duration: 14, delay: -2 },
+];
+
+export function FestivalForegroundParticles({
+  theme,
+  isElderlyMode,
+}: {
+  theme: FestivalTheme;
+  isElderlyMode: boolean;
+}) {
+  if (isElderlyMode) return null;
+  const isFall = theme.motionMode === 'fall';
+
+  return (
+    <div
+      aria-hidden="true"
+      className="fixed inset-0 pointer-events-none select-none overflow-hidden z-30 opacity-60"
+    >
+      {FOREGROUND_SLOTS.map((slot, idx) => {
+        const color = theme.particleColors[idx % theme.particleColors.length];
+        return (
+          <span
+            key={`fg-${theme.id}-${idx}`}
+            className={isFall ? 'festival-particle-fall absolute' : 'festival-particle-float absolute'}
+            style={{
+              left: slot.left,
+              top: isFall ? '-8vh' : slot.top,
+              animationDuration: `${isFall ? slot.duration : Math.round(slot.duration * 0.45)}s`,
+              animationDelay: `${slot.delay}s`,
+              willChange: 'transform, opacity',
+            }}
+          >
+            {renderVectorParticle(theme.id, color, slot.size)}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function FestivalBackdrop({ theme, isDarkMode, isElderlyMode }: FestivalBackdropProps) {
   return (
     <div
