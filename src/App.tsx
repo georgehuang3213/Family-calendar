@@ -1341,7 +1341,8 @@ export default function App() {
       )}
     >
       {/* Header */}
-      <header className="bg-[#8A3A24] dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3.5 md:px-6 h-14 md:h-[72px] flex items-center justify-between sticky top-0 z-50 shadow-sm">
+      <header className="bg-[#8A3A24] dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3.5 md:px-6 pt-[env(safe-area-inset-top)] sticky top-0 z-50 shadow-sm">
+        <div className="h-14 md:h-[72px] flex items-center justify-between w-full">
         <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
           <div className="w-8 h-8 md:w-10 md:h-10 bg-orange-600 rounded-xl flex items-center justify-center text-white shadow-md shadow-orange-950/30 flex-shrink-0">
             <CalendarIcon size={17} className="md:hidden" />
@@ -1449,6 +1450,7 @@ export default function App() {
             <span>新增活動</span>
           </button>
         </div>
+        </div>
       </header>
 
       <main className="px-2.5 py-3 sm:p-4 md:p-6 max-w-7xl mx-auto">
@@ -1544,7 +1546,14 @@ export default function App() {
         )}
 
         {isElderlyMode ? (
-          <div className="space-y-6 pb-20">
+          <div className="space-y-6 pb-28 md:pb-12">
+            <button
+              type="button"
+              onClick={() => setIsElderlyMode(false)}
+              className="w-full md:hidden bg-amber-500 hover:bg-amber-600 text-white py-3.5 px-5 rounded-2xl font-black text-xl flex items-center justify-center gap-2 shadow-md active:scale-95 transition-all"
+            >
+              <span>↩️ 退出長輩模式（回月曆）</span>
+            </button>
             {Array.from({ length: 7 }).map((_, index) => {
               const day = addDays(getTaipeiToday(), index);
               const dateKey = format(day, 'yyyy-MM-dd');
@@ -1962,7 +1971,7 @@ export default function App() {
             {/* Calendar Grid */}
             {viewMode === 'calendar' && (
               <div className="bg-white dark:bg-stone-900 rounded-2xl shadow-sm border border-stone-200/90 dark:border-stone-800">
-                <div className="grid grid-cols-7 border-b border-stone-100 dark:border-stone-800 bg-stone-50/90 dark:bg-stone-800/90 backdrop-blur-md sticky top-14 md:top-[72px] z-30 rounded-t-2xl">
+                <div className="grid grid-cols-7 border-b border-stone-100 dark:border-stone-800 bg-stone-50/90 dark:bg-stone-800/90 backdrop-blur-md sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-[calc(4.5rem+env(safe-area-inset-top))] z-30 rounded-t-2xl">
                   {['日', '一', '二', '三', '四', '五', '六'].map((day, idx) => (
                     <div
                       key={day}
@@ -2463,7 +2472,7 @@ export default function App() {
                   const weather = weatherData?.[dateKey];
                   return (
                     <div key={dateKey}>
-                      <h3 className="text-xs font-black text-stone-500 dark:text-stone-400 uppercase tracking-wider mb-2.5 sticky top-14 md:top-[72px] bg-orange-50/95 dark:bg-stone-950/95 backdrop-blur-sm py-2 z-10 flex items-center justify-between">
+                      <h3 className="text-xs font-black text-stone-500 dark:text-stone-400 uppercase tracking-wider mb-2.5 sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-[calc(4.5rem+env(safe-area-inset-top))] bg-orange-50/95 dark:bg-stone-950/95 backdrop-blur-sm py-2 z-10 flex items-center justify-between">
                         <span>
                           {format(day, 'MM月dd日 EEEE', { locale: zhTW })}{' '}
                           <span className="text-stone-400 dark:text-stone-500 font-medium ml-1.5">
@@ -2571,6 +2580,27 @@ export default function App() {
         )}
       </main>
 
+      {/* Bottom Action Bar for Elderly Mode on Mobile */}
+      {isElderlyMode && (
+        <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-t border-stone-200 dark:border-stone-800 px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] grid grid-cols-2 gap-2.5 z-40 shadow-[0_-4px_20px_rgba(0,0,0,0.08)]">
+          <button
+            type="button"
+            onClick={() => openCreateModal(getTaipeiToday())}
+            className="bg-orange-600 text-white py-3.5 rounded-2xl font-black text-lg flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-transform"
+          >
+            <Plus size={22} />
+            <span>新增活動</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsElderlyMode(false)}
+            className="bg-amber-500 text-white py-3.5 rounded-2xl font-black text-lg flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-transform"
+          >
+            <span>退出長輩版</span>
+          </button>
+        </div>
+      )}
+
       {/* Bottom Navigation Bar for Mobile (5-Item Dock: Calendar | List | + | AI | Elderly) */}
       {!isElderlyMode && (
         <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-t border-stone-200/80 dark:border-stone-800 px-3 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-5 items-center z-40 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
@@ -2644,7 +2674,7 @@ export default function App() {
       {toast && (
         <div
           className={cn(
-            'fixed top-5 left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100vw-24px)] sm:max-w-md px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 animate-in fade-in slide-in-from-top-4 duration-300',
+            'fixed top-[calc(1.25rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100vw-24px)] sm:max-w-md px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 animate-in fade-in slide-in-from-top-4 duration-300',
             toast.type === 'success' ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
           )}
         >
