@@ -56,3 +56,52 @@ html.dark select option {
     @apply bg-stone-400 dark:bg-stone-600;
   }
 }
+
+@keyframes festival-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.48;
+  }
+  85% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(24px, 108vh, 0) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+@keyframes festival-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.95);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translate3d(-12px, -22px, 0) scale(1.1);
+    opacity: 0.5;
+  }
+}
+
+.festival-particle-fall {
+  animation-name: festival-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.festival-particle-float {
+  animation-name: festival-float;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festival-particle-fall,
+  .festival-particle-float {
+    animation: none;
+    opacity: 0.2;
+  }
+}

@@ -43,6 +43,8 @@ import {
   Settings,
   Sparkles,
   PawPrint,
+  Music,
+  VolumeX,
 } from 'lucide-react';
 import {
   FAMILY_MEMBERS,
@@ -81,6 +83,9 @@ import {
   getTaipeiTodayStr,
 } from './utils/calendar';
 import { WEATHER_ICONS, getEventIcon } from './utils/icons';
+import { getFestivalThemeForDate } from './utils/festivalTheme';
+import { festivalMusicPlayer } from './utils/festivalMusic';
+import { FestivalBackdrop } from './components/FestivalBackdrop';
 import { AuthGate } from './components/AuthGate';
 import { ChatDrawer } from './components/ChatDrawer';
 import { DebugPanel } from './components/DebugPanel';
@@ -150,6 +155,24 @@ export default function App() {
     }
     return false;
   });
+  const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+
+  const festivalTheme = useMemo(
+    () => getFestivalThemeForDate(currentDate),
+    [currentDate.getFullYear(), currentDate.getMonth()]
+  );
+
+  useEffect(() => {
+    if (isMusicPlaying) {
+      festivalMusicPlayer.switchTheme(festivalTheme);
+    }
+  }, [festivalTheme, isMusicPlaying]);
+
+  useEffect(() => {
+    return () => {
+      festivalMusicPlayer.stop();
+    };
+  }, []);
 
   const [weatherData, setWeatherData] = useState<Record<string, DayWeather> | null>(null);
   const [currentWeather, setCurrentWeather] = useState<CurrentWeather | null>(null);
@@ -1333,15 +1356,37 @@ export default function App() {
     );
   }
 
+  const handleToggleMusic = async () => {
+    if (isMusicPlaying) {
+      festivalMusicPlayer.stop();
+      setIsMusicPlaying(false);
+      showToast('🔇 已關閉節慶音樂');
+      return;
+    }
+    const ok = await festivalMusicPlayer.play(festivalTheme);
+    if (ok) {
+      setIsMusicPlaying(true);
+      showToast(`🎵 播放中：${festivalTheme.badge}（${festivalTheme.songTitle}）`, 'success', undefined, 4000);
+    } else {
+      showToast('無法播放音訊，請確認手機媒體音量設定', 'error');
+    }
+  };
+
   return (
     <div
       className={cn(
-        'min-h-screen bg-orange-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-sans pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0 transition-colors duration-300',
+        'min-h-screen text-stone-900 dark:text-stone-100 font-sans pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0 transition-colors duration-500 relative',
+        festivalTheme.pageBgClass,
         isDarkMode && 'dark'
       )}
     >
+      <FestivalBackdrop theme={festivalTheme} isElderlyMode={isElderlyMode} />
+
       {/* Header */}
-      <header className="bg-[#8A3A24] dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3.5 md:px-6 pt-[env(safe-area-inset-top)] sticky top-0 z-50 shadow-sm">
+      <header
+        style={!isDarkMode ? { background: festivalTheme.headerGradient } : undefined}
+        className="bg-[#8A3A24] dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3.5 md:px-6 pt-[env(safe-area-inset-top)] sticky top-0 z-50 shadow-sm transition-colors duration-500"
+      >
         <div className="h-14 md:h-[72px] flex items-center justify-between w-full">
         <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
           <div className="w-8 h-8 md:w-10 md:h-10 bg-orange-600 rounded-xl flex items-center justify-center text-white shadow-md shadow-orange-950/30 flex-shrink-0">
@@ -1361,9 +1406,14 @@ export default function App() {
                 title={storageSource === 'local' ? '本地儲存' : '雲端同步'}
               />
             </div>
-            <span className="hidden md:inline text-[10px] font-bold text-orange-200/90 dark:text-stone-400 uppercase tracking-wider">
-              {storageSource === 'local' ? '本地模式' : '雲端同步'}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-bold text-orange-100/95 dark:text-amber-300/90 truncate">
+                {festivalTheme.badge}
+              </span>
+              <span className="hidden md:inline text-[10px] font-bold text-orange-200/80 dark:text-stone-400 uppercase tracking-wider">
+                · {storageSource === 'local' ? '本地模式' : '雲端同步'}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -1414,6 +1464,19 @@ export default function App() {
           </button>
 
           <button
+            onClick={handleToggleMusic}
+            className={cn(
+              'w-8 h-8 md:w-9 md:h-9 flex items-center justify-center rounded-xl transition-colors',
+              isMusicPlaying
+                ? 'bg-emerald-500 text-white shadow-md animate-pulse'
+                : 'text-orange-100 hover:text-white dark:text-stone-300 dark:hover:text-white bg-white/10 hover:bg-white/20 dark:bg-stone-800 dark:hover:bg-stone-700'
+            )}
+            title={isMusicPlaying ? `關閉節慶音樂 (${festivalTheme.songTitle})` : `播放當月節慶音樂 (${festivalTheme.songTitle})`}
+          >
+            {isMusicPlaying ? <Music size={16} /> : <VolumeX size={16} />}
+          </button>
+
+          <button
             onClick={() => setIsDarkMode(!isDarkMode)}
             className="w-8 h-8 md:w-9 md:h-9 flex items-center justify-center text-orange-100 hover:text-white dark:text-stone-300 dark:hover:text-white bg-white/10 hover:bg-white/20 dark:bg-stone-800 dark:hover:bg-stone-700 rounded-xl transition-colors"
             title={isDarkMode ? '切換為淺色模式' : '切換為深色模式'}
@@ -1453,7 +1516,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="px-2.5 py-3 sm:p-4 md:p-6 max-w-7xl mx-auto">
+      <main className="px-2.5 py-3 sm:p-4 md:p-6 max-w-7xl mx-auto relative z-10">
         {/* 置頂重要公告 */}
         {upcomingImportantEvents.length > 0 && (
           <div className="mb-3.5 md:mb-6">
