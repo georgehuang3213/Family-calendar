@@ -1376,11 +1376,10 @@ export default function App() {
     <div
       className={cn(
         'min-h-screen text-stone-900 dark:text-stone-100 font-sans pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0 transition-colors duration-500 relative',
-        festivalTheme.pageBgClass,
         isDarkMode && 'dark'
       )}
     >
-      <FestivalBackdrop theme={festivalTheme} isElderlyMode={isElderlyMode} />
+      <FestivalBackdrop theme={festivalTheme} isDarkMode={isDarkMode} isElderlyMode={isElderlyMode} />
 
       {/* Header */}
       <header
@@ -2031,9 +2030,38 @@ export default function App() {
               />
             )}
 
+            {/* Festive Scene Banner */}
+            <div
+              style={{ background: festivalTheme.bannerGradient }}
+              className="mb-2.5 md:mb-4 rounded-2xl px-3.5 py-2.5 md:px-5 md:py-3 text-white shadow-md flex items-center justify-between gap-2.5 backdrop-blur-sm border border-white/15"
+            >
+              <div className="min-w-0 flex flex-col">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs md:text-sm font-black tracking-tight">{festivalTheme.badge}</span>
+                  <span className="hidden sm:inline text-[11px] font-bold text-white/80">
+                    · {festivalTheme.songTitle}
+                  </span>
+                </div>
+                <p className="text-[11px] md:text-xs font-medium text-white/85 truncate">{festivalTheme.subtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleMusic}
+                className={cn(
+                  'shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] md:text-xs font-black transition-all active:scale-95 border',
+                  isMusicPlaying
+                    ? 'bg-white text-stone-900 border-white shadow-sm'
+                    : 'bg-white/15 hover:bg-white/25 text-white border-white/25'
+                )}
+              >
+                {isMusicPlaying ? <Music size={13} className="animate-bounce text-emerald-600" /> : <Music size={13} />}
+                <span>{isMusicPlaying ? '播放中' : '播節慶曲'}</span>
+              </button>
+            </div>
+
             {/* Calendar Grid */}
             {viewMode === 'calendar' && (
-              <div className="bg-white dark:bg-stone-900 rounded-2xl shadow-sm border border-stone-200/90 dark:border-stone-800">
+              <div className="bg-white/88 dark:bg-stone-900/88 backdrop-blur-md rounded-2xl shadow-sm border border-stone-200/80 dark:border-stone-800/80">
                 <div className="grid grid-cols-7 border-b border-stone-100 dark:border-stone-800 bg-stone-50/90 dark:bg-stone-800/90 backdrop-blur-md sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-[calc(4.5rem+env(safe-area-inset-top))] z-30 rounded-t-2xl">
                   {['日', '一', '二', '三', '四', '五', '六'].map((day, idx) => (
                     <div
